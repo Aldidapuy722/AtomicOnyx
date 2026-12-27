@@ -1,15 +1,13 @@
 -- ============================================================
--- EVADE v2.3 (Simplified)
+-- EVADE v2.7 (Final)
 -- 1. ESP Player + Downed
--- 2. Auto Revive Nearby
--- 3. Fullbright (loop anti-reset)
--- 4. Night Sky (loop anti-reset) + Fullbright
+-- 2. Night Sky (tengah malam, gelap tapi tidak terlalu gelap)
+--    → Set SEKALI + re-apply respawn + loop cadangan 5s
 -- ============================================================
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
 
 local lp = Players.LocalPlayer
@@ -19,38 +17,17 @@ if not lp then
 end
 local WS = Workspace
 
--- ============================================================
--- CONFIG
--- ============================================================
 local CONFIG = {
 	playerEspEnabled = true,
-	reviveNearbyEnabled = true,
-	reviveNearbyRadius = 30,
-	fullbrightEnabled = true,
 	nightSkyEnabled = true,
 }
 
 -- ============================================================
--- HELPER
+-- ESP PLAYER + DOWNED
 -- ============================================================
-local function getMyChar()
-	local ch = lp.Character
-	if not ch then return nil end
-	local r = ch:FindFirstChild("HumanoidRootPart")
-	local h = ch:FindFirstChildOfClass("Humanoid")
-	if not r then return nil end
-	if not h then return nil end
-	if h.Health <= 0 then return nil end
-	return ch, r, h
-end
-
 local COLOR_ALIVE = Color3.fromRGB(0, 255, 0)
 local COLOR_DOWNED = Color3.fromRGB(255, 255, 0)
 local MAX_DISTANCE = 5000
-
--- ============================================================
--- ESP PLAYER + DOWNED
--- ============================================================
 local playerEspChars = {}
 
 local function isPlayerDowned(plr)
@@ -105,7 +82,7 @@ local function ensurePlayerBillboard(char)
 		downedLbl.TextStrokeTransparency = 0.2
 		downedLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 		downedLbl.Font = Enum.Font.GothamBlack
-		downedLbl.TextSize = 13
+		downedLbl.TextSize = 12
 		downedLbl.Visible = false
 		downedLbl.Parent = bb
 
@@ -119,7 +96,7 @@ local function ensurePlayerBillboard(char)
 		nameLbl.TextStrokeTransparency = 0.3
 		nameLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 		nameLbl.Font = Enum.Font.GothamBold
-		nameLbl.TextSize = 13
+		nameLbl.TextSize = 12
 		nameLbl.Parent = bb
 	else
 		nameLbl = bb:FindFirstChild("DisplayName")
@@ -134,7 +111,7 @@ local function ensurePlayerBillboard(char)
 			downedLbl.TextStrokeTransparency = 0.2
 			downedLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 			downedLbl.Font = Enum.Font.GothamBlack
-			downedLbl.TextSize = 13
+			downedLbl.TextSize = 12
 			downedLbl.Visible = false
 			downedLbl.Parent = bb
 		end
@@ -149,7 +126,7 @@ local function ensurePlayerBillboard(char)
 			nameLbl.TextStrokeTransparency = 0.3
 			nameLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 			nameLbl.Font = Enum.Font.GothamBold
-			nameLbl.TextSize = 13
+			nameLbl.TextSize = 12
 			nameLbl.Parent = bb
 		end
 		bb.Adornee = root
@@ -210,81 +187,6 @@ local function updateAllPlayerEsp()
 	end
 end
 
--- ============================================================
--- AUTO REVIVE NEARBY
--- ============================================================
-local AR = { acc = 0, busy = false }
-local BUSY = 1.0
-local INTERVAL = 0.25
-
-local function triggerReviveTarget(tc)
-	local ev = ReplicatedStorage:FindFirstChild("Events")
-	if not ev then return end
-	if ev:FindFirstChild("Revive") then
-		local tp = Players:GetPlayerFromCharacter(tc)
-		local payload = tp or tc
-		pcall(function() ev.Revive:FireServer(payload) end)
-	end
-	local ce = ev:FindFirstChild("Character")
-	if ce then
-		if ce:FindFirstChild("Revive") then
-			pcall(function() ce.Revive:FireServer(tc) end)
-		end
-	end
-end
-
-local function isDownedChar(char)
-	if not char then return false end
-	if char:GetAttribute("Downed") then return true end
-	if char:FindFirstChild("Downed") then return true end
-	local h = char:FindFirstChildOfClass("Humanoid")
-	if h then if h.Health <= 0 then return true end end
-	local attrs = {"Knocked", "IsDowned", "IsKnocked", "BeingCarried", "Incapacitated"}
-	for i = 1, #attrs do if char:GetAttribute(attrs[i]) == true then return true end end
-	return false
-end
-
-RunService.Heartbeat:Connect(function(dt)
-	if not CONFIG.reviveNearbyEnabled then return end
-	if AR.busy then return end
-	AR.acc = AR.acc + (dt or 0)
-	if AR.acc < INTERVAL then return end
-	AR.acc = 0
-	local ch = lp.Character
-	if not ch then return end
-	local hrp = ch:FindFirstChild("HumanoidRootPart")
-	if not hrp then return end
-	local myPos = hrp.Position
-	local gf = WS:FindFirstChild("Game")
-	local gp = gf and gf:FindFirstChild("Players")
-	local list = nil
-	if gp then list = gp:GetChildren() else list = Players:GetPlayers() end
-	for _, obj in ipairs(list) do
-		local tc = obj
-		if obj:IsA("Player") then tc = obj.Character end
-		if tc then
-			if tc ~= ch then
-				if tc:FindFirstChild("HumanoidRootPart") then
-					if isDownedChar(tc) then
-						local oh = tc:FindFirstChild("HumanoidRootPart")
-						local d = (oh.Position - myPos).Magnitude
-						if d <= CONFIG.reviveNearbyRadius then
-							AR.busy = true
-							triggerReviveTarget(tc)
-							print(string.format("[EVADE] AutoReviveNearby -> %s (%.1f)", tc.Name, d))
-							task.delay(BUSY, function() AR.busy = false end)
-							break
-						end
-					end
-				end
-			end
-		end
-	end
-end)
-
--- ============================================================
--- UPDATE LOOP ESP
--- ============================================================
 local lastUpdate = 0
 local UPDATE_INTERVAL = 0.1
 
@@ -296,33 +198,36 @@ RunService.Heartbeat:Connect(function()
 end)
 
 -- ============================================================
--- GRAPHICS LOOP (Anti-Reset: Night Sky + Fullbright)
+-- NIGHT SKY (SEKALI SET + re-apply respawn + loop cadangan 5s)
 -- ============================================================
+local function applyNightSky()
+	if not CONFIG.nightSkyEnabled then return end
+	pcall(function()
+		Lighting.ClockTime = 0
+		Lighting.GeographicLatitude = 0
+		Lighting.Brightness = 1.0
+		Lighting.Ambient = Color3.fromRGB(70, 70, 85)
+		Lighting.OutdoorAmbient = Color3.fromRGB(80, 80, 95)
+		Lighting.ExposureCompensation = 0.3
+		Lighting.ColorShift_Bottom = Color3.fromRGB(0, 0, 0)
+		Lighting.ColorShift_Top = Color3.fromRGB(0, 0, 0)
+		Lighting.GlobalShadows = true
+	end)
+end
+
+applyNightSky()
+
+lp.CharacterAdded:Connect(function()
+	task.wait(0.4)
+	applyNightSky()
+end)
+
+-- Loop cadangan 5s (anti-reset kalau game ganti map / reset ClockTime)
 task.spawn(function()
 	while true do
-		task.wait(0.1)
-
-		-- 1) NIGHT SKY (langit malam permanen)
-		if CONFIG.nightSkyEnabled then
-			pcall(function()
-				Lighting.ClockTime = 0
-				Lighting.GeographicLatitude = 0
-				Lighting.ColorShift_Bottom = Color3.fromRGB(0, 0, 0)
-				Lighting.ColorShift_Top = Color3.fromRGB(0, 0, 0)
-			end)
-		end
-
-		-- 2) FULLBRIGHT (tetap terang walau langit malam)
-		if CONFIG.fullbrightEnabled then
-			pcall(function()
-				Lighting.Brightness = 1.2
-				Lighting.Ambient = Color3.fromRGB(140, 140, 150)
-				Lighting.OutdoorAmbient = Color3.fromRGB(160, 160, 170)
-				Lighting.ExposureCompensation = 0.4
-				Lighting.GlobalShadows = false
-			end)
-		end
+		task.wait(10)
+		applyNightSky()
 	end
 end)
 
-print("[EVADE v2.3] Loaded! ESP Player+Downed + Auto Revive Nearby + Night Sky + Fullbright.")
+print("[EVADE v2.7] Loaded! ESP Player+Downed + Night Sky (sekali set + respawn re-apply + loop 5s).")
