@@ -1,13 +1,18 @@
 -- ============================================================
--- EVADE v2.7 (Final)
+-- EVADE v2.8 (Final)
 -- 1. ESP Player + Downed
--- 2. Night Sky (tengah malam, gelap tapi tidak terlalu gelap)
+-- 2. Auto Revive Nearby (radius 25, 3 layer fallback)
+--    → Layer 1: FireServer Remote
+--    → Layer 2: Tombol /Revive di TouchGui / PlayerGui
+--    → Layer 3: ZettaPulse method (SetPlayerMode)
+-- 3. Night Sky (tengah malam, gelap tapi tidak terlalu gelap)
 --    → Set SEKALI + re-apply respawn + loop cadangan 5s
 -- ============================================================
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
 
 local lp = Players.LocalPlayer
@@ -19,6 +24,8 @@ local WS = Workspace
 
 local CONFIG = {
 	playerEspEnabled = true,
+	reviveNearbyEnabled = true,
+	reviveNearbyRadius = 25,
 	nightSkyEnabled = true,
 }
 
@@ -82,7 +89,7 @@ local function ensurePlayerBillboard(char)
 		downedLbl.TextStrokeTransparency = 0.2
 		downedLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 		downedLbl.Font = Enum.Font.GothamBlack
-		downedLbl.TextSize = 12
+		downedLbl.TextSize = 13
 		downedLbl.Visible = false
 		downedLbl.Parent = bb
 
@@ -96,7 +103,7 @@ local function ensurePlayerBillboard(char)
 		nameLbl.TextStrokeTransparency = 0.3
 		nameLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 		nameLbl.Font = Enum.Font.GothamBold
-		nameLbl.TextSize = 12
+		nameLbl.TextSize = 13
 		nameLbl.Parent = bb
 	else
 		nameLbl = bb:FindFirstChild("DisplayName")
@@ -111,7 +118,7 @@ local function ensurePlayerBillboard(char)
 			downedLbl.TextStrokeTransparency = 0.2
 			downedLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 			downedLbl.Font = Enum.Font.GothamBlack
-			downedLbl.TextSize = 12
+			downedLbl.TextSize = 13
 			downedLbl.Visible = false
 			downedLbl.Parent = bb
 		end
@@ -126,7 +133,7 @@ local function ensurePlayerBillboard(char)
 			nameLbl.TextStrokeTransparency = 0.3
 			nameLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 			nameLbl.Font = Enum.Font.GothamBold
-			nameLbl.TextSize = 12
+			nameLbl.TextSize = 13
 			nameLbl.Parent = bb
 		end
 		bb.Adornee = root
@@ -198,6 +205,186 @@ RunService.Heartbeat:Connect(function()
 end)
 
 -- ============================================================
+-- AUTO REVIVE NEARBY (Radius 25 + 3 Layer Fallback)
+-- ============================================================
+local AR = { acc = 0, busy = false }
+local BUSY = 1.0
+local INTERVAL = 0.25
+
+-- Layer 1: FireServer Remote (utama)
+local function layer1_fireRemote(tc)
+	local ev = ReplicatedStorage:FindFirstChild("Events")
+	if not ev then return false end
+	local success = false
+	if ev:FindFirstChild("Revive") then
+		local tp = Players:GetPlayerFromCharacter(tc)
+		local payload = tp or tc
+		local ok = pcall(function() ev.Revive:FireServer(payload) end)
+		if ok then success = true end
+	end
+	local ce = ev:FindFirstChild("Character")
+	if ce then
+		if ce:FindFirstChild("Revive") then
+			local ok = pcall(function() ce.Revive:FireServer(tc) end)
+			if ok then success = true end
+		end
+	end
+	return success
+end
+
+-- Layer 2: Tombol /Revive di TouchGui / PlayerGui
+local function layer2_clickReviveButton(tc)
+	local pg = lp:FindFirstChild("PlayerGui")
+	if not pg then return false end
+	local targetName = tc.Name
+	local targetPlr = Players:GetPlayerFromCharacter(tc)
+	if targetPlr then targetName = targetPlr.DisplayName end
+
+	-- Cari tombol Revive di TouchGui
+	local touchGui = pg:FindFirstChild("TouchGui")
+	if touchGui then
+		local touchControlFrame = touchGui:FindFirstChild("TouchControlFrame")
+		if touchControlFrame then
+			-- Cari tombol bernama "Revive" atau mengandung "revive"
+			for _, obj in ipairs(touchControlFrame:GetChildren()) do
+				if obj:IsA("TextButton") or obj:IsA("ImageButton") then
+					local n = string.lower(obj.Name)
+					if n:find("revive", 1, true) then
+						pcall(function()
+							if obj.Activated then obj.Activated:Fire() end
+						end)
+						pcall(function()
+							if firesignal and obj.Activated then firesignal(obj.Activated) end
+						end)
+						pcall(function()
+							obj:Fire("Activated")
+						end)
+						return true
+					end
+				end
+			end
+		end
+	end
+
+	-- Cari tombol Revive di PlayerGui (semua descendant)
+	for _, obj in ipairs(pg:GetDescendants()) do
+		if obj:IsA("TextButton") or obj:IsA("ImageButton") then
+			local n = string.lower(obj.Name)
+			if n:find("revive", 1, true) then
+				pcall(function()
+					if firesignal and obj.Activated then firesignal(obj.Activated) end
+				end)
+				pcall(function()
+					if obj.Activated then obj.Activated:Fire() end
+				end)
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Layer 3: ZettaPulse method (SetPlayerMode + Character.Revive + Revive)
+local function layer3_zettaPulse(tc)
+	local ev = ReplicatedStorage:FindFirstChild("Events")
+	if not ev then return false end
+	local success = false
+	-- SetPlayerMode(true)
+	if ev:FindFirstChild("SetPlayerMode") then
+		local ok = pcall(function() ev.SetPlayerMode:FireServer(true) end)
+		if ok then success = true end
+	end
+	-- Character.Revive
+	local ce = ev:FindFirstChild("Character")
+	if ce then
+		if ce:FindFirstChild("Revive") then
+			local ok = pcall(function() ce.Revive:FireServer(tc) end)
+			if ok then success = true end
+		end
+	end
+	-- Revive (payload tc)
+	if ev:FindFirstChild("Revive") then
+		local tp = Players:GetPlayerFromCharacter(tc)
+		local payload = tp or tc
+		local ok = pcall(function() ev.Revive:FireServer(payload) end)
+		if ok then success = true end
+	end
+	return success
+end
+
+-- Gabungan 3 layer dengan fallback
+local function triggerReviveTarget(tc)
+	-- Layer 1: Remote
+	local ok1 = layer1_fireRemote(tc)
+	if ok1 then
+		print("[EVADE] AutoReviveNearby -> " .. tc.Name .. " (Layer 1: Remote)")
+		return true
+	end
+	-- Layer 2: Tombol Revive
+	local ok2 = layer2_clickReviveButton(tc)
+	if ok2 then
+		print("[EVADE] AutoReviveNearby -> " .. tc.Name .. " (Layer 2: Button)")
+		return true
+	end
+	-- Layer 3: ZettaPulse
+	local ok3 = layer3_zettaPulse(tc)
+	if ok3 then
+		print("[EVADE] AutoReviveNearby -> " .. tc.Name .. " (Layer 3: ZettaPulse)")
+		return true
+	end
+	print("[EVADE] AutoReviveNearby -> " .. tc.Name .. " (FAILED — semua layer gagal)")
+	return false
+end
+
+local function isDownedChar(char)
+	if not char then return false end
+	if char:GetAttribute("Downed") then return true end
+	if char:FindFirstChild("Downed") then return true end
+	local h = char:FindFirstChildOfClass("Humanoid")
+	if h then if h.Health <= 0 then return true end end
+	local attrs = {"Knocked", "IsDowned", "IsKnocked", "BeingCarried", "Incapacitated"}
+	for i = 1, #attrs do if char:GetAttribute(attrs[i]) == true then return true end end
+	return false
+end
+
+RunService.Heartbeat:Connect(function(dt)
+	if not CONFIG.reviveNearbyEnabled then return end
+	if AR.busy then return end
+	AR.acc = AR.acc + (dt or 0)
+	if AR.acc < INTERVAL then return end
+	AR.acc = 0
+	local ch = lp.Character
+	if not ch then return end
+	local hrp = ch:FindFirstChild("HumanoidRootPart")
+	if not hrp then return end
+	local myPos = hrp.Position
+	local gf = WS:FindFirstChild("Game")
+	local gp = gf and gf:FindFirstChild("Players")
+	local list = nil
+	if gp then list = gp:GetChildren() else list = Players:GetPlayers() end
+	for _, obj in ipairs(list) do
+		local tc = obj
+		if obj:IsA("Player") then tc = obj.Character end
+		if tc then
+			if tc ~= ch then
+				if tc:FindFirstChild("HumanoidRootPart") then
+					if isDownedChar(tc) then
+						local oh = tc:FindFirstChild("HumanoidRootPart")
+						local d = (oh.Position - myPos).Magnitude
+						if d <= CONFIG.reviveNearbyRadius then
+							AR.busy = true
+							triggerReviveTarget(tc)
+							task.delay(BUSY, function() AR.busy = false end)
+							break
+						end
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- ============================================================
 -- NIGHT SKY (SEKALI SET + re-apply respawn + loop cadangan 5s)
 -- ============================================================
 local function applyNightSky()
@@ -218,11 +405,10 @@ end
 applyNightSky()
 
 lp.CharacterAdded:Connect(function()
-	task.wait(0.4)
+	task.wait(0.5)
 	applyNightSky()
 end)
 
--- Loop cadangan 5s (anti-reset kalau game ganti map / reset ClockTime)
 task.spawn(function()
 	while true do
 		task.wait(10)
@@ -230,4 +416,4 @@ task.spawn(function()
 	end
 end)
 
-print("[EVADE v2.7] Loaded! ESP Player+Downed + Night Sky (sekali set + respawn re-apply + loop 5s).")
+print("[EVADE v2.8] Loaded! ESP Player+Downed + Auto Revive Nearby (radius 25, 3 layer) + Night Sky.")
