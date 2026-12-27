@@ -1,12 +1,8 @@
 -- ============================================================
--- EVADE v2.8 (Final)
+-- EVADE v2.9.1 (Auto Revive with Detailed Log)
 -- 1. ESP Player + Downed
--- 2. Auto Revive Nearby (radius 25, 3 layer fallback)
---    → Layer 1: FireServer Remote
---    → Layer 2: Tombol /Revive di TouchGui / PlayerGui
---    → Layer 3: ZettaPulse method (SetPlayerMode)
--- 3. Night Sky (tengah malam, gelap tapi tidak terlalu gelap)
---    → Set SEKALI + re-apply respawn + loop cadangan 5s
+-- 2. Auto Revive Nearby (radius 25) — 3 layer + log detail
+-- 3. Night Sky (loop 5s)
 -- ============================================================
 
 local Players = game:GetService("Players")
@@ -194,147 +190,17 @@ local function updateAllPlayerEsp()
 	end
 end
 
-local lastUpdate = 0
-local UPDATE_INTERVAL = 0.1
-
 RunService.Heartbeat:Connect(function()
-	local now = os.clock()
-	if now - lastUpdate < UPDATE_INTERVAL then return end
-	lastUpdate = now
 	if CONFIG.playerEspEnabled then pcall(updateAllPlayerEsp) end
 end)
 
 -- ============================================================
--- AUTO REVIVE NEARBY (Radius 25 + 3 Layer Fallback)
+-- AUTO REVIVE NEARBY (3 Layer + Detailed Log)
 -- ============================================================
 local AR = { acc = 0, busy = false }
 local BUSY = 1.0
 local INTERVAL = 0.25
-
--- Layer 1: FireServer Remote (utama)
-local function layer1_fireRemote(tc)
-	local ev = ReplicatedStorage:FindFirstChild("Events")
-	if not ev then return false end
-	local success = false
-	if ev:FindFirstChild("Revive") then
-		local tp = Players:GetPlayerFromCharacter(tc)
-		local payload = tp or tc
-		local ok = pcall(function() ev.Revive:FireServer(payload) end)
-		if ok then success = true end
-	end
-	local ce = ev:FindFirstChild("Character")
-	if ce then
-		if ce:FindFirstChild("Revive") then
-			local ok = pcall(function() ce.Revive:FireServer(tc) end)
-			if ok then success = true end
-		end
-	end
-	return success
-end
-
--- Layer 2: Tombol /Revive di TouchGui / PlayerGui
-local function layer2_clickReviveButton(tc)
-	local pg = lp:FindFirstChild("PlayerGui")
-	if not pg then return false end
-	local targetName = tc.Name
-	local targetPlr = Players:GetPlayerFromCharacter(tc)
-	if targetPlr then targetName = targetPlr.DisplayName end
-
-	-- Cari tombol Revive di TouchGui
-	local touchGui = pg:FindFirstChild("TouchGui")
-	if touchGui then
-		local touchControlFrame = touchGui:FindFirstChild("TouchControlFrame")
-		if touchControlFrame then
-			-- Cari tombol bernama "Revive" atau mengandung "revive"
-			for _, obj in ipairs(touchControlFrame:GetChildren()) do
-				if obj:IsA("TextButton") or obj:IsA("ImageButton") then
-					local n = string.lower(obj.Name)
-					if n:find("revive", 1, true) then
-						pcall(function()
-							if obj.Activated then obj.Activated:Fire() end
-						end)
-						pcall(function()
-							if firesignal and obj.Activated then firesignal(obj.Activated) end
-						end)
-						pcall(function()
-							obj:Fire("Activated")
-						end)
-						return true
-					end
-				end
-			end
-		end
-	end
-
-	-- Cari tombol Revive di PlayerGui (semua descendant)
-	for _, obj in ipairs(pg:GetDescendants()) do
-		if obj:IsA("TextButton") or obj:IsA("ImageButton") then
-			local n = string.lower(obj.Name)
-			if n:find("revive", 1, true) then
-				pcall(function()
-					if firesignal and obj.Activated then firesignal(obj.Activated) end
-				end)
-				pcall(function()
-					if obj.Activated then obj.Activated:Fire() end
-				end)
-				return true
-			end
-		end
-	end
-	return false
-end
-
--- Layer 3: ZettaPulse method (SetPlayerMode + Character.Revive + Revive)
-local function layer3_zettaPulse(tc)
-	local ev = ReplicatedStorage:FindFirstChild("Events")
-	if not ev then return false end
-	local success = false
-	-- SetPlayerMode(true)
-	if ev:FindFirstChild("SetPlayerMode") then
-		local ok = pcall(function() ev.SetPlayerMode:FireServer(true) end)
-		if ok then success = true end
-	end
-	-- Character.Revive
-	local ce = ev:FindFirstChild("Character")
-	if ce then
-		if ce:FindFirstChild("Revive") then
-			local ok = pcall(function() ce.Revive:FireServer(tc) end)
-			if ok then success = true end
-		end
-	end
-	-- Revive (payload tc)
-	if ev:FindFirstChild("Revive") then
-		local tp = Players:GetPlayerFromCharacter(tc)
-		local payload = tp or tc
-		local ok = pcall(function() ev.Revive:FireServer(payload) end)
-		if ok then success = true end
-	end
-	return success
-end
-
--- Gabungan 3 layer dengan fallback
-local function triggerReviveTarget(tc)
-	-- Layer 1: Remote
-	local ok1 = layer1_fireRemote(tc)
-	if ok1 then
-		print("[EVADE] AutoReviveNearby -> " .. tc.Name .. " (Layer 1: Remote)")
-		return true
-	end
-	-- Layer 2: Tombol Revive
-	local ok2 = layer2_clickReviveButton(tc)
-	if ok2 then
-		print("[EVADE] AutoReviveNearby -> " .. tc.Name .. " (Layer 2: Button)")
-		return true
-	end
-	-- Layer 3: ZettaPulse
-	local ok3 = layer3_zettaPulse(tc)
-	if ok3 then
-		print("[EVADE] AutoReviveNearby -> " .. tc.Name .. " (Layer 3: ZettaPulse)")
-		return true
-	end
-	print("[EVADE] AutoReviveNearby -> " .. tc.Name .. " (FAILED — semua layer gagal)")
-	return false
-end
+local LOG_PREFIX = "[EVADE-REVIVE]"
 
 local function isDownedChar(char)
 	if not char then return false end
@@ -342,8 +208,84 @@ local function isDownedChar(char)
 	if char:FindFirstChild("Downed") then return true end
 	local h = char:FindFirstChildOfClass("Humanoid")
 	if h then if h.Health <= 0 then return true end end
-	local attrs = {"Knocked", "IsDowned", "IsKnocked", "BeingCarried", "Incapacitated"}
-	for i = 1, #attrs do if char:GetAttribute(attrs[i]) == true then return true end end
+	return false
+end
+
+local function triggerNeoRevive(tc)
+	local G = getgenv()
+	local targetName = tc.Name
+
+	-- 1) NeoDoRevive(tag)
+	local tag = nil
+	pcall(function() tag = tc:GetAttribute("Tag") end)
+	print(LOG_PREFIX, "Target:", targetName, "Tag:", tostring(tag))
+	if tag and type(G.NeoDoRevive) == "function" then
+		print(LOG_PREFIX, "Layer 1: NeoDoRevive(tag) -> calling...")
+		local ok, result = pcall(G.NeoDoRevive, tag)
+		if ok then
+			print(LOG_PREFIX, "Layer 1: NeoDoRevive -> SUCCESS")
+			return true
+		else
+			print(LOG_PREFIX, "Layer 1: NeoDoRevive -> FAILED:", tostring(result))
+		end
+	else
+		if not tag then print(LOG_PREFIX, "Layer 1: SKIP (no Tag attribute)") end
+		if type(G.NeoDoRevive) ~= "function" then print(LOG_PREFIX, "Layer 1: SKIP (NeoDoRevive not defined)") end
+	end
+
+	-- 2) NeoRevive.Run
+	if type(G.NeoRevive) == "table" and type(G.NeoRevive.Run) == "function" then
+		print(LOG_PREFIX, "Layer 2: NeoRevive.Run -> calling...")
+		local interact = nil
+		pcall(function()
+			if type(G.NeoRevive.GetInteract) == "function" then
+				interact = G.NeoRevive.GetInteract()
+			end
+			if not interact and G.NeoEventsProxy then
+				interact = G.NeoEventsProxy:FindFirstChild("Interact")
+			end
+		end)
+		if interact and tag then
+			local ok, result = pcall(G.NeoRevive.Run, tc, tag, interact, { teleport = false, returnBack = false })
+			if ok then
+				print(LOG_PREFIX, "Layer 2: NeoRevive.Run -> SUCCESS")
+				return true
+			else
+				print(LOG_PREFIX, "Layer 2: NeoRevive.Run -> FAILED:", tostring(result))
+			end
+		else
+			if not interact then print(LOG_PREFIX, "Layer 2: SKIP (no interact remote)") end
+			if not tag then print(LOG_PREFIX, "Layer 2: SKIP (no Tag attribute)") end
+		end
+	else
+		print(LOG_PREFIX, "Layer 2: SKIP (NeoRevive not defined)")
+	end
+
+	-- 3) Fallback: Interact:FireServer("Revive", tag, true)
+	local ev = ReplicatedStorage:FindFirstChild("Events") or ReplicatedStorage:FindFirstChild("Remotes")
+	if ev and tag then
+		print(LOG_PREFIX, "Layer 3: Interact:FireServer('Revive', tag, true) -> calling...")
+		local interact = nil
+		pcall(function()
+			interact = ev:FindFirstChild("Interact", true)
+		end)
+		if interact then
+			local ok, result = pcall(function() interact:FireServer("Revive", tag, true) end)
+			if ok then
+				print(LOG_PREFIX, "Layer 3: Interact -> SUCCESS")
+				return true
+			else
+				print(LOG_PREFIX, "Layer 3: Interact -> FAILED:", tostring(result))
+			end
+		else
+			print(LOG_PREFIX, "Layer 3: SKIP (no Interact remote)")
+		end
+	else
+		if not ev then print(LOG_PREFIX, "Layer 3: SKIP (no Events/Remotes folder)") end
+		if not tag then print(LOG_PREFIX, "Layer 3: SKIP (no Tag attribute)") end
+	end
+
+	print(LOG_PREFIX, "ALL LAYERS FAILED for", targetName)
 	return false
 end
 
@@ -373,7 +315,8 @@ RunService.Heartbeat:Connect(function(dt)
 						local d = (oh.Position - myPos).Magnitude
 						if d <= CONFIG.reviveNearbyRadius then
 							AR.busy = true
-							triggerReviveTarget(tc)
+							print(LOG_PREFIX, "Found downed:", tc.Name, "dist:", string.format("%.1f", d))
+							triggerNeoRevive(tc)
 							task.delay(BUSY, function() AR.busy = false end)
 							break
 						end
@@ -385,7 +328,7 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 -- ============================================================
--- NIGHT SKY (SEKALI SET + re-apply respawn + loop cadangan 5s)
+-- NIGHT SKY (Sekali set + respawn + loop 5s)
 -- ============================================================
 local function applyNightSky()
 	if not CONFIG.nightSkyEnabled then return end
@@ -401,19 +344,16 @@ local function applyNightSky()
 		Lighting.GlobalShadows = true
 	end)
 end
-
 applyNightSky()
-
 lp.CharacterAdded:Connect(function()
 	task.wait(0.5)
 	applyNightSky()
 end)
-
 task.spawn(function()
 	while true do
-		task.wait(10)
+		task.wait(5)
 		applyNightSky()
 	end
 end)
 
-print("[EVADE v2.8] Loaded! ESP Player+Downed + Auto Revive Nearby (radius 25, 3 layer) + Night Sky.")
+print("[EVADE v2.9.1] Loaded! ESP Player+Downed + Auto Revive Nearby (radius 25, 3 layer + log detail) + Night Sky.")
