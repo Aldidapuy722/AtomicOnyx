@@ -1,21 +1,10 @@
 -- ============================================================
--- ATOMIC HUB + EVADE ALL-IN-ONE v18.0
--- + Tracer ESP, Box ESP, Distance ESP, Jump Power
--- + Nextbot ESP (Nextbot! ⚠️ + "Name" [123m])
--- + Notify Warning Nextbot approaching (radius 40)
--- + SafeZones ESP
--- + Tab Main / Visual / Low Quality / Movement / Misc / Config / Settings
--- + Theme default: WindUIPurple + Title gradient ungu
--- + Fullbright/NightSky/NoFog locked via Heartbeat
--- + NO Noclip, NO Infinite Jump
--- + Hold Jump Button (Landed + landedDelay 0.005s)
--- + Movement Speed slider (1-50), CFrame Speed Boost, First Person Cam Fix
--- + WindUI loader: Hybrid (retry + cache)
--- + Background: rbxassetid://138265890269057
--- + Open button: rbxassetid://113214063405304
--- + Spawn Part Decal: rbxassetid://78716225550425 (fallback 100895747289951)
--- + Anti Nextbot: SafeZones -> BasePart "SafeZone" -> farthest Map BasePart / Spawn Part
--- + Timer HUD v11 (ServerStateRegistryService + Remote Time, NO fallback)
+-- ATOMIC HUB + EVADE ALL-IN-ONE v20.0
+-- + Custom Body Parts (Headless, Korblox)
+-- + Auto Revive TP to Downed (Remote-based, radius 6000)
+-- + Game Timer HUD (ROUND_TIMER_EXACT + Force Container)
+-- + Spawn Part Y Offset 5000, Customizable di Settings
+-- + Low Quality v2, Misc v2, UI Scale adaptif
 -- ============================================================
 
 local Players = game:GetService("Players")
@@ -27,6 +16,7 @@ local VirtualInputManager = game:GetService("VirtualInputManager")
 local UserInputService = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local TeleportService = game:GetService("TeleportService")
+local SoundService = game:GetService("SoundService")
 
 -- ================= WINDUI V2 LOADER (Hybrid) =================
 local WindUI = nil
@@ -99,6 +89,13 @@ local WS = Workspace
 local BG_MAIN_IMAGE = "rbxassetid://138265890269057"
 local BG_OPEN_IMAGE = "rbxassetid://113214063405304"
 
+-- ================= UI SCALE (Adaptive) =================
+local cam0 = workspace.CurrentCamera
+local vp0 = cam0 and cam0.ViewportSize or Vector2.new(1280, 720)
+local UI_SCALE_FACTOR = (vp0.X < 800) and 1.0 or 1.15
+local WIN_W = math.clamp(math.floor(vp0.X * 0.85), 700, 920)
+local WIN_H = math.clamp(math.floor(vp0.Y * 0.75), 480, 600)
+
 -- ================= CONFIG =================
 local DEFAULT_CONFIG = {
 	-- Farm
@@ -115,12 +112,14 @@ local DEFAULT_CONFIG = {
 	spawnPartColor = Color3.fromRGB(0, 0, 0),
 	spawnPartTransparency = 0,
 	spawnHeightOffset = Vector3.new(0, 5, 0),
-	spawnYOffset = 1000,
+	spawnYOffset = 5000, -- UPDATED: 5000
 	fallThreshold = 150,
 	spawnSafeRadius = 300,
 	animeImageId = "rbxassetid://78716225550425",
 	animeImageFallback = "rbxassetid://100895747289951",
 	animeFaces = { Enum.NormalId.Top, Enum.NormalId.Bottom },
+	spawnRotateEnabled = false,
+	spawnRotateSpeed = 30,
 
 	-- Anti Nextbot
 	antiBotEnabled = false,
@@ -136,13 +135,20 @@ local DEFAULT_CONFIG = {
 	safeZoneEspEnabled = false,
 	safeZoneEspColor = Color3.fromRGB(0, 255, 120),
 
-	-- Revive
+	-- Revive (Self + HealIcon)
 	selfReviveEnabled = false,
 	autoReviveEnabled = false,
 	reviveCheckInterval = 0.25,
 	reviveCooldown = 1.0,
 	clickCooldown = 2.3,
 	reviveTimeValue = 2.2,
+
+	-- Auto Revive TP to Downed (NEW)
+	autoReviveTpEnabled = false,
+	autoReviveTpRadius = 6000,
+	autoReviveReturn = false,
+	autoReviveSkipDanger = true,
+	autoReviveDangerRadius = 45,
 
 	-- Anti AFK
 	antiAfkEnabled = false,
@@ -169,9 +175,20 @@ local DEFAULT_CONFIG = {
 	noFogEnabled = true,
 	noParticlesEnabled = false,
 
-	-- Performance
+	-- Low Quality v2
 	fpsBoosterEnabled = false,
 	noTextureEnabled = false,
+	disableShadowsEnabled = false,
+	disablePostFxEnabled = false,
+	disableAtmosphereEnabled = false,
+	disableDecalsEnabled = false,
+	disableLightsEnabled = false,
+	fpsCapEnabled = false,
+	fpsCapValue = 60,
+	disableAccessoriesEnabled = false,
+	disableAnimationsEnabled = false,
+	autoLowQualityOnNextbot = false,
+	autoLowQualityRadius = 50,
 
 	-- Movement
 	infSlideEnabled = true,
@@ -193,13 +210,17 @@ local DEFAULT_CONFIG = {
 	-- Interface
 	theme = "WindUIPurple",
 	windowTransparency = 0.08,
-	uiScale = 1.0,
+	uiScale = UI_SCALE_FACTOR,
 	backgroundImageEnabled = true,
 	backgroundImageUrl = "",
 	confirmRejoin = true,
 	confirmDestroy = true,
 	autoRejoinOnKick = false,
 	autoLoadOnExecute = false,
+
+	-- Body Parts (NEW)
+	headlessEnabled = false,
+	korbloxEnabled = false,
 
 	debugErrors = false,
 }
@@ -216,6 +237,12 @@ local lastMapSig, lastMapCheck = nil, 0
 local lastClick, cachedHealBtn = 0, nil
 local playerEspChars = {}
 local originalParticles = setmetatable({}, { __mode = "k" })
+local originalDecals = setmetatable({}, { __mode = "k" })
+local originalShadows = setmetatable({}, { __mode = "k" })
+local originalLights = setmetatable({}, { __mode = "k" })
+local originalAccessories = setmetatable({}, { __mode = "k" })
+local originalPostFx = setmetatable({}, { __mode = "k" })
+local originalAtmosphere = setmetatable({}, { __mode = "k" })
 
 local ReportJumps = nil
 local activeTouches = {}
@@ -232,6 +259,7 @@ local State = {
 	IsHoldingJump = false,
 	ValueSpeed = 16,
 	ActiveCFrameSpeedBoost = false,
+	AutoLowQualityActive = false,
 }
 
 local nextbotWarnCooldown = {}
@@ -239,6 +267,25 @@ local NEXTBOT_WARN_COOLDOWN = 3
 
 local originalMaterials = setmetatable({}, { __mode = "k" })
 local originalQualityLevel = nil
+
+-- Stats
+local stats = {
+	startTime = os.clock(),
+	escapes = 0,
+	teleports = 0,
+}
+
+-- Waypoints
+local waypoints = {}
+
+-- Body parts state
+local headlessLoopConn = nil
+local headlessCharConn = nil
+local korbloxLoop = nil
+local headCache = {}
+local headResolvedAt = -1
+local savedHeadLTM = {}
+local savedFaceTrans = {}
 
 local KEYBINDS = {
 	antiBot = "F1",
@@ -350,6 +397,13 @@ local function confirmDialog(title, content, buttons)
 	end
 end
 
+local function copyToClipboard(text)
+	local ok = pcall(function()
+		if setclipboard then setclipboard(text) elseif toclipboard then toclipboard(text) end
+	end)
+	return ok
+end
+
 pcall(function()
 	local shared = ReplicatedStorage:FindFirstChild("Shared", true)
 	if shared and shared:FindFirstChild("UserData", true)
@@ -364,7 +418,7 @@ Window = WindUI:CreateWindow({
 	Icon = "crown",
 	Author = "Atomic Hub",
 	Folder = "AtomicHub",
-	Size = UDim2.fromOffset(840, 540),
+	Size = UDim2.fromOffset(WIN_W, WIN_H),
 	Theme = "WindUIPurple",
 	TwoColumns = true,
 
@@ -380,6 +434,10 @@ Window = WindUI:CreateWindow({
 })
 
 pcall(function()
+	if Window and Window.SetScale then Window:SetScale(UI_SCALE_FACTOR) end
+end)
+
+pcall(function()
 	if BG_OPEN_IMAGE ~= "" and Window.EditOpenButton then
 		Window:EditOpenButton({
 			Title = "EVADE",
@@ -392,7 +450,7 @@ pcall(function()
 			Enabled = true,
 			Draggable = true,
 			OnlyMobile = false,
-			Size = UDim2.new(0, 56, 0, 56),
+			Size = UDim2.new(0, 64, 0, 64),
 			Image = BG_OPEN_IMAGE,
 			ImageTransparency = 0.1,
 		})
@@ -448,6 +506,8 @@ local hideAllParticles, restoreAllParticles
 local applyNoTexture, restoreTextures
 local applyFpsBooster, restoreFpsBooster
 local setTimerForce
+local applyLowQualityExtras, restoreLowQualityExtras
+local applyHeadless, applyKorblox
 
 -- ================= TAB: MAIN =================
 do
@@ -499,10 +559,48 @@ do
 	})
 	UI_MAP.autoReviveEnabled = t
 
+	-- NEW: Auto TP when Player Downed
+	local AutoRevSec = MainTab:Section({ Title = "Auto TP when Player Downed", Side = "Right", Collapsed = false })
+	t = AutoRevSec:Toggle({
+		Title = "Auto Revive TP to Downed",
+		Desc = "TP to downed player and revive via Remote.",
+		Value = CONFIG.autoReviveTpEnabled,
+		Callback = function(s) CONFIG.autoReviveTpEnabled = s end,
+	})
+	UI_MAP.autoReviveTpEnabled = t
+	t = AutoRevSec:Slider({
+		Title = "Revive TP Radius",
+		Desc = "Max distance to TP (default 6000)",
+		Value = { Min = 100, Max = 10000, Default = 6000 },
+		Callback = function(v) CONFIG.autoReviveTpRadius = v end,
+	})
+	UI_MAP.autoReviveTpRadius = t
+	t = AutoRevSec:Toggle({
+		Title = "Return to Original Position",
+		Desc = "Return after revive (e.g. back to Spawn Part).",
+		Value = CONFIG.autoReviveReturn,
+		Callback = function(s) CONFIG.autoReviveReturn = s end,
+	})
+	UI_MAP.autoReviveReturn = t
+	t = AutoRevSec:Toggle({
+		Title = "Skip if Nextbot Near",
+		Desc = "Skip revive if nextbot near target.",
+		Value = CONFIG.autoReviveSkipDanger,
+		Callback = function(s) CONFIG.autoReviveSkipDanger = s end,
+	})
+	UI_MAP.autoReviveSkipDanger = t
+	t = AutoRevSec:Slider({
+		Title = "Danger Radius",
+		Desc = "Nextbot danger distance",
+		Value = { Min = 10, Max = 100, Default = 45 },
+		Callback = function(v) CONFIG.autoReviveDangerRadius = v end,
+	})
+	UI_MAP.autoReviveDangerRadius = t
+
 	local SpawnSec = MainTab:Section({ Title = "Spawn Part", Side = "Right", Collapsed = false })
 	t = SpawnSec:Toggle({
 		Title = "Spawn Part / TP Spawn",
-		Desc = "ON = escape nextbot to Spawn | OFF = escape to SafeZones (farthest)",
+		Desc = "ON = escape nextbot to Spawn | OFF = escape to SafeZones",
 		Value = CONFIG.spawnPartEnabled,
 		Callback = function(state)
 			CONFIG.spawnPartEnabled = state
@@ -544,16 +642,8 @@ do
 		Callback = function(s) CONFIG.nextbotEspEnabled = s end,
 	})
 	UI_MAP.nextbotEspEnabled = t
-	NextbotSec:Colorpicker({
-		Title = "Nextbot ESP Name Color",
-		Value = CONFIG.nextbotEspColor,
-		Callback = function(c) CONFIG.nextbotEspColor = c end,
-	})
-	NextbotSec:Colorpicker({
-		Title = "Nextbot ESP Distance Color",
-		Value = CONFIG.nextbotEspDistColor,
-		Callback = function(c) CONFIG.nextbotEspDistColor = c end,
-	})
+	NextbotSec:Colorpicker({ Title = "Nextbot ESP Name Color", Value = CONFIG.nextbotEspColor, Callback = function(c) CONFIG.nextbotEspColor = c end })
+	NextbotSec:Colorpicker({ Title = "Nextbot ESP Distance Color", Value = CONFIG.nextbotEspDistColor, Callback = function(c) CONFIG.nextbotEspDistColor = c end })
 	t = NextbotSec:Toggle({
 		Title = "Nextbot Warning Notify",
 		Desc = "Notify warning when nextbot enters radius 40 & approaching you.",
@@ -570,11 +660,7 @@ do
 		Callback = function(s) CONFIG.safeZoneEspEnabled = s end,
 	})
 	UI_MAP.safeZoneEspEnabled = t
-	SafeSec:Colorpicker({
-		Title = "SafeZones ESP Color",
-		Value = CONFIG.safeZoneEspColor,
-		Callback = function(c) CONFIG.safeZoneEspColor = c end,
-	})
+	SafeSec:Colorpicker({ Title = "SafeZones ESP Color", Value = CONFIG.safeZoneEspColor, Callback = function(c) CONFIG.safeZoneEspColor = c end })
 
 	local TracerSec = VisualTab:Section({ Title = "Tracer / Box / Distance", Side = "Right", Collapsed = false })
 	t = TracerSec:Toggle({ Title = "Tracer ESP", Desc = "Line from bottom of screen to player", Value = CONFIG.tracerEspEnabled, Callback = function(s) CONFIG.tracerEspEnabled = s end })
@@ -603,28 +689,79 @@ do
 	UI_MAP.noFogEnabled = t
 
 	local PerfSec = LowQualityTab:Section({ Title = "Performance", Side = "Right", Collapsed = false })
-	t = PerfSec:Toggle({ Title = "No Particles", Value = CONFIG.noParticlesEnabled, Callback = function(s) CONFIG.noParticlesEnabled = s; if s then pcall(function() hideAllParticles() end) else pcall(function() restoreAllParticles() end) end end })
-	UI_MAP.noParticlesEnabled = t
-	t = PerfSec:Toggle({
-		Title = "FPS Booster",
-		Desc = "Lower rendering quality, disable shadows, cap FPS.",
-		Value = CONFIG.fpsBoosterEnabled,
-		Callback = function(s)
-			CONFIG.fpsBoosterEnabled = s
-			if s then pcall(function() applyFpsBooster() end) else pcall(function() restoreFpsBooster() end) end
-		end,
-	})
+	t = PerfSec:Toggle({ Title = "FPS Booster", Desc = "Lower rendering quality, disable shadows, cap FPS.", Value = CONFIG.fpsBoosterEnabled, Callback = function(s)
+		CONFIG.fpsBoosterEnabled = s
+		if s then pcall(function() applyFpsBooster() end) else pcall(function() restoreFpsBooster() end) end
+	end })
 	UI_MAP.fpsBoosterEnabled = t
-	t = PerfSec:Toggle({
-		Title = "No Texture",
-		Desc = "Replace all Map BasePart material to SmoothPlastic (reversible).",
-		Value = CONFIG.noTextureEnabled,
-		Callback = function(s)
-			CONFIG.noTextureEnabled = s
-			if s then pcall(function() applyNoTexture() end) else pcall(function() restoreTextures() end) end
-		end,
-	})
+	t = PerfSec:Toggle({ Title = "No Texture", Desc = "Replace all Map BasePart material to SmoothPlastic.", Value = CONFIG.noTextureEnabled, Callback = function(s)
+		CONFIG.noTextureEnabled = s
+		if s then pcall(function() applyNoTexture() end) else pcall(function() restoreTextures() end) end
+	end })
 	UI_MAP.noTextureEnabled = t
+	t = PerfSec:Toggle({ Title = "FPS Cap", Desc = "Limit FPS to chosen value.", Value = CONFIG.fpsCapEnabled, Callback = function(s)
+		CONFIG.fpsCapEnabled = s
+		pcall(function() if setfpscap then setfpscap(s and CONFIG.fpsCapValue or 0) end end)
+	end })
+	UI_MAP.fpsCapEnabled = t
+	PerfSec:Slider({ Title = "FPS Cap Value", Desc = "30 - 240", Value = { Min = 30, Max = 240, Default = 60 }, Callback = function(v)
+		CONFIG.fpsCapValue = v
+		if CONFIG.fpsCapEnabled then pcall(function() if setfpscap then setfpscap(v) end end) end
+	end })
+
+	local RenderSec = LowQualityTab:Section({ Title = "Render Reduction", Side = "Left", Collapsed = false })
+	t = RenderSec:Toggle({ Title = "Disable Shadows", Desc = "Disable part shadows + GlobalShadows.", Value = CONFIG.disableShadowsEnabled, Callback = function(s)
+		CONFIG.disableShadowsEnabled = s
+		pcall(function() applyLowQualityExtras() end)
+	end })
+	UI_MAP.disableShadowsEnabled = t
+	t = RenderSec:Toggle({ Title = "Disable Post Processing", Desc = "Disable Blur/Bloom/SunRays/DOF/ColorCorrection.", Value = CONFIG.disablePostFxEnabled, Callback = function(s)
+		CONFIG.disablePostFxEnabled = s
+		pcall(function() applyLowQualityExtras() end)
+	end })
+	UI_MAP.disablePostFxEnabled = t
+	t = RenderSec:Toggle({ Title = "Disable Atmosphere & Clouds", Desc = "Remove Atmosphere/Clouds for performance.", Value = CONFIG.disableAtmosphereEnabled, Callback = function(s)
+		CONFIG.disableAtmosphereEnabled = s
+		pcall(function() applyLowQualityExtras() end)
+	end })
+	UI_MAP.disableAtmosphereEnabled = t
+
+	local MapSec = LowQualityTab:Section({ Title = "Map Reduction", Side = "Right", Collapsed = false })
+	t = MapSec:Toggle({ Title = "Disable Decals & Textures", Desc = "Disable Decal & Texture instances in Map.", Value = CONFIG.disableDecalsEnabled, Callback = function(s)
+		CONFIG.disableDecalsEnabled = s
+		pcall(function() applyLowQualityExtras() end)
+	end })
+	UI_MAP.disableDecalsEnabled = t
+	t = MapSec:Toggle({ Title = "Disable Lights (Map)", Desc = "Disable PointLight/SpotLight/SurfaceLight.", Value = CONFIG.disableLightsEnabled, Callback = function(s)
+		CONFIG.disableLightsEnabled = s
+		pcall(function() applyLowQualityExtras() end)
+	end })
+	UI_MAP.disableLightsEnabled = t
+
+	local CharSec = LowQualityTab:Section({ Title = "Characters", Side = "Left", Collapsed = false })
+	t = CharSec:Toggle({ Title = "No Particles", Value = CONFIG.noParticlesEnabled, Callback = function(s) CONFIG.noParticlesEnabled = s; if s then pcall(function() hideAllParticles() end) else pcall(function() restoreAllParticles() end) end end })
+	UI_MAP.noParticlesEnabled = t
+	t = CharSec:Toggle({ Title = "Disable Other Accessories", Desc = "Hide accessories of other players.", Value = CONFIG.disableAccessoriesEnabled, Callback = function(s)
+		CONFIG.disableAccessoriesEnabled = s
+		pcall(function() applyLowQualityExtras() end)
+	end })
+	UI_MAP.disableAccessoriesEnabled = t
+	t = CharSec:Toggle({ Title = "Disable Other Animations", Desc = "Disable Animator of other players.", Value = CONFIG.disableAnimationsEnabled, Callback = function(s)
+		CONFIG.disableAnimationsEnabled = s
+		pcall(function() applyLowQualityExtras() end)
+	end })
+	UI_MAP.disableAnimationsEnabled = t
+
+	local EmergSec = LowQualityTab:Section({ Title = "Emergency", Side = "Right", Collapsed = false })
+	t = EmergSec:Toggle({ Title = "Auto Low Quality saat Nextbot Dekat", Desc = "Auto aktifin Low Quality preset saat Nextbot dekat.", Value = CONFIG.autoLowQualityOnNextbot, Callback = function(s)
+		CONFIG.autoLowQualityOnNextbot = s
+		if not s and State.AutoLowQualityActive then
+			State.AutoLowQualityActive = false
+			pcall(function() applyLowQualityExtras() end)
+		end
+	end })
+	UI_MAP.autoLowQualityOnNextbot = t
+	EmergSec:Slider({ Title = "Auto Low Quality Radius", Desc = "10 - 100", Value = { Min = 10, Max = 100, Default = 50 }, Callback = function(v) CONFIG.autoLowQualityRadius = v end })
 end
 
 -- ================= TAB: MOVEMENT =================
@@ -637,126 +774,80 @@ do
 	local JumpSec = MovementTab:Section({ Title = "Jump", Side = "Left", Collapsed = false })
 	t = JumpSec:Toggle({ Title = "Hold Jump (Auto Bhop — ReportJumps)", Desc = "Auto jump every landing", Value = CONFIG.holdJumpEnabled, Callback = function(s) CONFIG.holdJumpEnabled = s; if not s then bhopLandedFlag = false end end })
 	UI_MAP.holdJumpEnabled = t
-	t = JumpSec:Toggle({
-		Title = "Hold Jump Button (Hold Jump Area)",
-		Desc = "Hold game Jump button area (landedDelay 0.005s).",
-		Value = CONFIG.holdJumpButtonEnabled,
-		Callback = function(s)
-			CONFIG.holdJumpButtonEnabled = s
-			if not s then
-				isHoldingJumpButton = false
-				State.IsHoldingJump = false
-			end
-		end,
-	})
+	t = JumpSec:Toggle({ Title = "Hold Jump Button (Hold Jump Area)", Desc = "Hold game Jump button area.", Value = CONFIG.holdJumpButtonEnabled, Callback = function(s)
+		CONFIG.holdJumpButtonEnabled = s
+		if not s then isHoldingJumpButton = false; State.IsHoldingJump = false end
+	end })
 	UI_MAP.holdJumpButtonEnabled = t
-	t = JumpSec:Toggle({
-		Title = "Jump Power Boost",
-		Desc = "Override Humanoid.JumpPower",
-		Value = CONFIG.jumpPowerEnabled,
-		Callback = function(s)
-			CONFIG.jumpPowerEnabled = s
-			if s then
-				local char = lp.Character
-				local h = char and char:FindFirstChildOfClass("Humanoid")
-				if h then
-					pcall(function()
-						h.UseJumpPower = true
-						h.JumpPower = CONFIG.jumpPowerValue
-					end)
-				end
-			else
-				local char = lp.Character
-				local h = char and char:FindFirstChildOfClass("Humanoid")
-				if h then pcall(function() h.JumpPower = 50 end) end
-			end
-		end,
-	})
+	t = JumpSec:Toggle({ Title = "Jump Power Boost", Desc = "Override Humanoid.JumpPower", Value = CONFIG.jumpPowerEnabled, Callback = function(s)
+		CONFIG.jumpPowerEnabled = s
+		local char = lp.Character
+		local h = char and char:FindFirstChildOfClass("Humanoid")
+		if h then
+			if s then pcall(function() h.UseJumpPower = true; h.JumpPower = CONFIG.jumpPowerValue end)
+			else pcall(function() h.JumpPower = 50 end) end
+		end
+	end })
 	UI_MAP.jumpPowerEnabled = t
-	JumpSec:Slider({
-		Title = "Jump Power Value",
-		Desc = "0 - 500 (default 50)",
-		Value = { Min = 0, Max = 500, Default = 50 },
-		Callback = function(v)
-			CONFIG.jumpPowerValue = v
-			if CONFIG.jumpPowerEnabled then
-				local char = lp.Character
-				local h = char and char:FindFirstChildOfClass("Humanoid")
-				if h then
-					pcall(function()
-						h.UseJumpPower = true
-						h.JumpPower = v
-					end)
-				end
-			end
-		end,
-	})
-
-	local SpeedSec = MovementTab:Section({ Title = "Speed & Camera", Side = "Right", Collapsed = false })
-	t = SpeedSec:Slider({
-		Title = "Movement Speed",
-		Desc = "Humanoid.WalkSpeed 1 - 50 (default 16)",
-		Value = { Min = 1, Max = 50, Default = 16 },
-		Callback = function(v)
-			CONFIG.valueSpeed = v
-			State.ValueSpeed = v
+	JumpSec:Slider({ Title = "Jump Power Value", Desc = "0 - 500", Value = { Min = 0, Max = 500, Default = 50 }, Callback = function(v)
+		CONFIG.jumpPowerValue = v
+		if CONFIG.jumpPowerEnabled then
 			local char = lp.Character
 			local h = char and char:FindFirstChildOfClass("Humanoid")
-			if h then pcall(function() h.WalkSpeed = v end) end
-		end,
-	})
+			if h then pcall(function() h.UseJumpPower = true; h.JumpPower = v end) end
+		end
+	end })
+
+	local SpeedSec = MovementTab:Section({ Title = "Speed & Camera", Side = "Right", Collapsed = false })
+	t = SpeedSec:Slider({ Title = "Movement Speed", Desc = "Humanoid.WalkSpeed 1 - 50", Value = { Min = 1, Max = 50, Default = 16 }, Callback = function(v)
+		CONFIG.valueSpeed = v
+		State.ValueSpeed = v
+		local char = lp.Character
+		local h = char and char:FindFirstChildOfClass("Humanoid")
+		if h then pcall(function() h.WalkSpeed = v end) end
+	end })
 	UI_MAP.valueSpeed = t
-	t = SpeedSec:Toggle({
-		Title = "CFrame Speed Boost",
-		Desc = "Push HRP via CFrame every RenderStepped.",
-		Value = CONFIG.cFrameSpeedBoostEnabled,
-		Callback = function(v)
-			CONFIG.cFrameSpeedBoostEnabled = v
-			State.ActiveCFrameSpeedBoost = v
-			if v then
-				Connections["CFrameSpeed"] = RunService.RenderStepped:Connect(function()
-					local char = lp.Character
-					local hum2 = char and char:FindFirstChildOfClass("Humanoid")
-					local hrp = char and char:FindFirstChild("HumanoidRootPart")
-					if char and hum2 and hrp and hum2.MoveDirection.Magnitude > 0 then
-						hrp.CFrame = hrp.CFrame + hum2.MoveDirection * math.max(State.ValueSpeed, 1) * 0.08
-					end
-				end)
-			elseif Connections["CFrameSpeed"] then
-				pcall(function() Connections["CFrameSpeed"]:Disconnect() end)
-				Connections["CFrameSpeed"] = nil
-			end
-		end,
-	})
+	t = SpeedSec:Toggle({ Title = "CFrame Speed Boost", Desc = "Push HRP via CFrame every RenderStepped.", Value = CONFIG.cFrameSpeedBoostEnabled, Callback = function(v)
+		CONFIG.cFrameSpeedBoostEnabled = v
+		State.ActiveCFrameSpeedBoost = v
+		if v then
+			Connections["CFrameSpeed"] = RunService.RenderStepped:Connect(function()
+				local char = lp.Character
+				local hum2 = char and char:FindFirstChildOfClass("Humanoid")
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				if char and hum2 and hrp and hum2.MoveDirection.Magnitude > 0 then
+					hrp.CFrame = hrp.CFrame + hum2.MoveDirection * math.max(State.ValueSpeed, 1) * 0.08
+				end
+			end)
+		elseif Connections["CFrameSpeed"] then
+			pcall(function() Connections["CFrameSpeed"]:Disconnect() end)
+			Connections["CFrameSpeed"] = nil
+		end
+	end })
 	UI_MAP.cFrameSpeedBoostEnabled = t
-	t = SpeedSec:Toggle({
-		Title = "First Person Camera Fix",
-		Desc = "Hide character parts when camera enters first person.",
-		Value = CONFIG.firstPersonCamFixEnabled,
-		Callback = function(v)
-			CONFIG.firstPersonCamFixEnabled = v
-			if v then
-				Connections["FirstPersonCamFix"] = RunService.RenderStepped:Connect(function()
-					local char = lp.Character
-					local cam = workspace.CurrentCamera
-					if char and cam then
-						local head = char:FindFirstChild("Head")
-						if head then
-							local isFirstPerson = (cam.CFrame.Position - head.Position).Magnitude < 2
-							for _, part in pairs(char:GetChildren()) do
-								if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
-									part.LocalTransparencyModifier = isFirstPerson and 1 or 0
-								end
+	t = SpeedSec:Toggle({ Title = "First Person Camera Fix", Desc = "Hide character parts when camera enters first person.", Value = CONFIG.firstPersonCamFixEnabled, Callback = function(v)
+		CONFIG.firstPersonCamFixEnabled = v
+		if v then
+			Connections["FirstPersonCamFix"] = RunService.RenderStepped:Connect(function()
+				local char = lp.Character
+				local cam = workspace.CurrentCamera
+				if char and cam then
+					local head = char:FindFirstChild("Head")
+					if head then
+						local isFirstPerson = (cam.CFrame.Position - head.Position).Magnitude < 2
+						for _, part in pairs(char:GetChildren()) do
+							if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+								part.LocalTransparencyModifier = isFirstPerson and 1 or 0
 							end
 						end
 					end
-				end)
-			elseif Connections["FirstPersonCamFix"] then
-				pcall(function() Connections["FirstPersonCamFix"]:Disconnect() end)
-				Connections["FirstPersonCamFix"] = nil
-			end
-		end,
-	})
+				end
+			end)
+		elseif Connections["FirstPersonCamFix"] then
+			pcall(function() Connections["FirstPersonCamFix"]:Disconnect() end)
+			Connections["FirstPersonCamFix"] = nil
+		end
+	end })
 	UI_MAP.firstPersonCamFixEnabled = t
 end
 
@@ -811,6 +902,188 @@ safeLoop(function()
 	end
 end, CONFIG.reviveCheckInterval)
 
+-- ================= AUTO REVIVE TP TO DOWNED (NEW) =================
+local autoReviveBusy = false
+local autoReviveCooldownUntil = 0
+
+local function getReviveLength()
+	local len = 1.5
+	pcall(function()
+		local char = lp.Character
+		if char then
+			local dr = char:FindFirstChild("DataRegistry")
+			if dr and dr.Get then
+				local v = dr:Get("ReviveLength")
+				if type(v) == "number" and v > 0 and v < 10 then len = v end
+			end
+		end
+	end)
+	return len
+end
+
+local function isCharDowned(char)
+	if not char or not char.Parent then return false end
+	local state = false
+	pcall(function()
+		local h = char:FindFirstChildOfClass("Humanoid")
+		if h and h.Health <= 0 then state = true end
+		local a = char:GetAttribute("Downed")
+		if a == true then state = true end
+		local plr = Players:GetPlayerFromCharacter(char)
+		if plr then
+			local pa = plr:GetAttribute("Downed")
+			if pa == true then state = true end
+		end
+		if not state then
+			local data = char:FindFirstChild("Data")
+			if data then
+				local st = data:GetAttribute("State")
+				if st == "Downed" then state = true end
+			end
+		end
+	end)
+	return state
+end
+
+local function nextbotNear(pos, radius)
+	local nearest, nearestDist = nil, math.huge
+	pcall(function()
+		local pf = WS:FindFirstChild("Players")
+		if not pf then return end
+		for _, m in ipairs(pf:GetChildren()) do
+			if m:IsA("Model") then
+				local h = m:FindFirstChildOfClass("Humanoid")
+				if h then
+					local isPlayer = false
+					for _, p in ipairs(Players:GetPlayers()) do
+						if p.Name == m.Name then isPlayer = true; break end
+					end
+					if not isPlayer then
+						local root = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("Head")
+						if root then
+							local d = (root.Position - pos).Magnitude
+							if d < nearestDist then nearest, nearestDist = m, d end
+						end
+					end
+				end
+			end
+		end
+	end)
+	return nearest ~= nil and nearestDist <= radius
+end
+
+local function getDownedPlayers(maxRange)
+	local list = {}
+	local myChar = lp.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if not myRoot then return list end
+	local myPos = myRoot.Position
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= lp then
+			local char = plr.Character
+			if char and char.Parent and isCharDowned(char) then
+				local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("PrimaryPart")
+				if root then
+					-- Horizontal distance only (so Spawn Part at Y+5000 still detects)
+					local dx = root.Position.X - myPos.X
+					local dz = root.Position.Z - myPos.Z
+					local horD = math.sqrt(dx*dx + dz*dz)
+					if horD <= maxRange then
+						table.insert(list, { player = plr, char = char, root = root, dist = horD })
+					end
+				end
+			end
+		end
+	end
+	table.sort(list, function(a, b) return a.dist < b.dist end)
+	return list
+end
+
+local function fireReviveRemote(tag, hold)
+	local interact = findRemote("Interact")
+	if not interact then return false end
+	local ok = pcall(function()
+		if hold then interact:FireServer("Revive", tag, true)
+		else interact:FireServer("Revive", tag) end
+	end)
+	return ok
+end
+
+local function doAutoReviveTp()
+	if not CONFIG.autoReviveTpEnabled then return end
+	if autoReviveBusy then return end
+	local now = os.clock()
+	if now < autoReviveCooldownUntil then return end
+	local myChar = lp.Character
+	local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if not myHrp then return end
+	local myHum = myChar:FindFirstChildOfClass("Humanoid")
+	if myHum and myHum.Health <= 0 then return end
+	if isCharDowned(myChar) then return end
+
+	local downed = getDownedPlayers(CONFIG.autoReviveTpRadius)
+	if #downed == 0 then return end
+
+	local target = downed[1]
+	if CONFIG.autoReviveSkipDanger and nextbotNear(target.root.Position, CONFIG.autoReviveDangerRadius) then return end
+
+	autoReviveBusy = true
+	local originCFrame = myHrp.CFrame
+	local moved = false
+	local tag = target.player.Name
+
+	task.spawn(function()
+		pcall(function()
+			-- TP to downed player
+			local tpCF = target.root.CFrame + Vector3.new(0, 0, 2)
+			myHrp.AssemblyLinearVelocity = Vector3.zero
+			myHrp.CFrame = tpCF
+			moved = true
+			task.wait(0.08)
+			-- Start revive
+			fireReviveRemote(tag, true)
+			local len = getReviveLength() + 0.08
+			local t0 = os.clock()
+			while os.clock() - t0 < len do
+				if not CONFIG.autoReviveTpEnabled then break end
+				local c2 = lp.Character
+				local r2 = c2 and c2:FindFirstChild("HumanoidRootPart")
+				local tp = target.root
+				if not r2 or not tp or not tp.Parent then break end
+				if (r2.Position - tp.Position).Magnitude > 6 then
+					pcall(function() r2.CFrame = tp.CFrame + Vector3.new(0, 0, 2) end)
+				end
+				task.wait(0.05)
+			end
+			fireReviveRemote(tag, false)
+			-- Re-send if still downed
+			local resend = 0
+			local deadline = os.clock() + 0.6
+			while os.clock() < deadline and isCharDowned(target.char) and resend < 2 do
+				task.wait(0.2)
+				if isCharDowned(target.char) then
+					fireReviveRemote(tag, false)
+					resend = resend + 1
+				end
+			end
+			-- Return to origin if configured
+			if moved and CONFIG.autoReviveReturn then
+				local r3 = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+				if r3 then
+					r3.AssemblyLinearVelocity = Vector3.zero
+					r3.CFrame = originCFrame
+				end
+			end
+		end)
+		autoReviveBusy = false
+		autoReviveCooldownUntil = os.clock() + 0.3
+	end)
+end
+
+safeLoop(function()
+	pcall(doAutoReviveTp)
+end, 0.2)
+
 -- ================= SPAWN PART =================
 createSpawnPart = function()
 	local existing = WS:FindFirstChild(CONFIG.spawnPartName)
@@ -818,7 +1091,6 @@ createSpawnPart = function()
 		local topGui = existing:FindFirstChild("AnimeSurface_" .. tostring(Enum.NormalId.Top))
 		local topImg = topGui and topGui:FindFirstChild("AnimeImage")
 		local valid = topImg ~= nil and topImg.Image ~= "" and topImg.Parent ~= nil
-
 		if valid then
 			pcall(function()
 				existing.Size = CONFIG.spawnPartSize
@@ -994,10 +1266,7 @@ local function findFarthestSafeZone(fromBotPos, fromMyPos)
 				if obj:IsA("BasePart") and obj.CanCollide then
 					local pos = obj.Position
 					local sc = scoreFor(pos)
-					if sc > bestScore then
-						bestScore = sc
-						bestPos = pos
-					end
+					if sc > bestScore then bestScore = sc; bestPos = pos end
 				end
 			end
 		end)
@@ -1018,10 +1287,7 @@ local function findFarthestSafeZone(fromBotPos, fromMyPos)
 				if nm and nm:lower():find("safezone") then
 					local pos = obj.Position
 					local sc = scoreFor(pos)
-					if sc > bestScore2 then
-						bestScore2 = sc
-						bestPos2 = pos
-					end
+					if sc > bestScore2 then bestScore2 = sc; bestPos2 = pos end
 				end
 			end
 		end
@@ -1030,7 +1296,6 @@ local function findFarthestSafeZone(fromBotPos, fromMyPos)
 
 	local p3 = pickFarthest(map)
 	if p3 then return p3 end
-
 	return nil
 end
 
@@ -1047,6 +1312,7 @@ local function escapeFromNextbot()
 		if not spawnCFrame then createSpawnPart() end
 		if spawnCFrame then
 			pcall(function() hrp.CFrame = spawnCFrame + CONFIG.spawnHeightOffset end)
+			stats.escapes = stats.escapes + 1
 			return true
 		end
 	end
@@ -1057,9 +1323,9 @@ local function escapeFromNextbot()
 	local safePos = findFarthestSafeZone(botPos, myPos)
 	if safePos then
 		pcall(function() hrp.CFrame = CFrame.new(safePos + Vector3.new(0, 3, 0)) end)
+		stats.escapes = stats.escapes + 1
 		return true
 	end
-
 	return false
 end
 
@@ -1101,6 +1367,7 @@ local function tpToTicket(ticket)
 	local hrp = char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return false end
 	pcall(function() hrp.CFrame = CFrame.new(pos + CONFIG.tpOffset) end)
+	stats.teleports = stats.teleports + 1
 	return true
 end
 
@@ -1238,9 +1505,7 @@ local function isTouchingJumpArea()
 	local xMin, xMax = vp.X * CONFIG.jumpArea.xMin, vp.X * CONFIG.jumpArea.xMax
 	local yMin, yMax = vp.Y * CONFIG.jumpArea.yMin, vp.Y * CONFIG.jumpArea.yMax
 	for _, pos in pairs(activeTouches) do
-		if pos.X >= xMin and pos.X <= xMax and pos.Y >= yMin and pos.Y <= yMax then
-			return true
-		end
+		if pos.X >= xMin and pos.X <= xMax and pos.Y >= yMin and pos.Y <= yMax then return true end
 	end
 	return false
 end
@@ -1259,10 +1524,7 @@ end
 UserInputService.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.Touch then
 		activeTouches[input] = input.Position
-		if isTouchingJumpArea() then
-			isHoldingJumpButton = true
-			State.IsHoldingJump = true
-		end
+		if isTouchingJumpArea() then isHoldingJumpButton = true; State.IsHoldingJump = true end
 	end
 end)
 UserInputService.InputChanged:Connect(function(input)
@@ -1288,9 +1550,7 @@ local function hookCharacter(char)
 	jumpCounter = 1
 	lastJumpTime = 0
 	justLanded = false
-	if State.ValueSpeed then
-		pcall(function() h.WalkSpeed = State.ValueSpeed end)
-	end
+	if State.ValueSpeed then pcall(function() h.WalkSpeed = State.ValueSpeed end) end
 	pcall(function()
 		h.StateChanged:Connect(function(_, newState)
 			if newState == Enum.HumanoidStateType.Landed then
@@ -1313,15 +1573,12 @@ lp.CharacterAdded:Connect(function(char)
 		pcall(createSpawnPart)
 		pcall(tpToSpawn)
 	end
-	pcall(function()
-		local gameFolder = WS:FindFirstChild("Game")
-		local settings = gameFolder and gameFolder:FindFirstChild("Settings")
-		if settings then settings:SetAttribute("ReviveTime", CONFIG.reviveTimeValue) end
-	end)
 	if CONFIG.jumpPowerEnabled then
 		local h = char:FindFirstChildOfClass("Humanoid")
 		if h then pcall(function() h.UseJumpPower = true; h.JumpPower = CONFIG.jumpPowerValue end) end
 	end
+	if CONFIG.headlessEnabled then pcall(applyHeadless, true) end
+	if CONFIG.korbloxEnabled then pcall(applyKorblox, true) end
 end)
 if lp.Character then hookCharacter(lp.Character) end
 
@@ -1334,26 +1591,22 @@ RunService.Heartbeat:Connect(function()
 		if onGround then
 			if not bhopLandedFlag then
 				if now - lastJumpTime >= CONFIG.minJumpInterval then
-					if forceJump() then
-						lastJumpTime = now
-						bhopLandedFlag = true
-					end
+					if forceJump() then lastJumpTime = now; bhopLandedFlag = true end
 				end
 			end
-		else
-			bhopLandedFlag = false
-		end
+		else bhopLandedFlag = false end
 	end
 
 	if CONFIG.holdJumpButtonEnabled and hum and hum.Health > 0 then
 		if isHoldingJumpButton and justLanded and (now - landedAt) >= CONFIG.landedDelay then
 			if now - lastJumpTime >= CONFIG.minJumpInterval then
-				if forceJump() then
-					lastJumpTime = now
-					justLanded = false
-				end
+				if forceJump() then lastJumpTime = now; justLanded = false end
 			end
 		end
+	end
+
+	if CONFIG.spawnRotateEnabled and spawnPart and spawnPart.Parent then
+		spawnPart.CFrame = spawnPart.CFrame * CFrame.Angles(0, math.rad(CONFIG.spawnRotateSpeed) * (1/60), 0)
 	end
 end)
 
@@ -1393,6 +1646,144 @@ RunService.Heartbeat:Connect(function()
 	pcall(applyNoFog)
 	pcall(applyNightSky)
 end)
+
+-- ================= LOW QUALITY EXTRAS (v2) =================
+local function applyDisableShadows(state)
+	pcall(function()
+		if state then
+			Lighting.GlobalShadows = false
+			for _, obj in ipairs(WS:GetDescendants()) do
+				if obj:IsA("BasePart") then
+					if originalShadows[obj] == nil then originalShadows[obj] = obj.CastShadow end
+					obj.CastShadow = false
+				end
+			end
+		else
+			for obj, v in pairs(originalShadows) do
+				if obj and obj.Parent then pcall(function() obj.CastShadow = v end) end
+			end
+			table.clear(originalShadows)
+			Lighting.GlobalShadows = true
+		end
+	end)
+end
+
+local function applyDisablePostFx(state)
+	local postNames = { BlurEffect = true, BloomEffect = true, SunRaysEffect = true, DepthOfFieldEffect = true, ColorCorrectionEffect = true }
+	pcall(function()
+		if state then
+			for _, obj in ipairs(Lighting:GetChildren()) do
+				if postNames[obj.ClassName] then
+					if originalPostFx[obj] == nil then originalPostFx[obj] = obj.Enabled end
+					obj.Enabled = false
+				end
+			end
+		else
+			for obj, v in pairs(originalPostFx) do
+				if obj and obj.Parent then pcall(function() obj.Enabled = v end) end
+			end
+			table.clear(originalPostFx)
+		end
+	end)
+end
+
+local function applyDisableAtmosphere(state)
+	pcall(function()
+		if state then
+			for _, obj in ipairs(Lighting:GetChildren()) do
+				if obj:IsA("Atmosphere") or obj:IsA("Clouds") then
+					if originalAtmosphere[obj] == nil then originalAtmosphere[obj] = obj.Parent end
+					obj.Enabled = false
+				end
+			end
+		else
+			for obj, _ in pairs(originalAtmosphere) do
+				if obj and obj.Parent then pcall(function() obj.Enabled = true end) end
+			end
+			table.clear(originalAtmosphere)
+		end
+	end)
+end
+
+local function applyDisableDecals(state)
+	pcall(function()
+		if state then
+			for _, obj in ipairs(WS:GetDescendants()) do
+				if obj:IsA("Decal") or obj:IsA("Texture") then
+					if originalDecals[obj] == nil then originalDecals[obj] = obj.Transparency end
+					obj.Transparency = 1
+				end
+			end
+		else
+			for obj, v in pairs(originalDecals) do
+				if obj and obj.Parent then pcall(function() obj.Transparency = v end) end
+			end
+			table.clear(originalDecals)
+		end
+	end)
+end
+
+local function applyDisableLights(state)
+	pcall(function()
+		if state then
+			for _, obj in ipairs(WS:GetDescendants()) do
+				if obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+					if originalLights[obj] == nil then originalLights[obj] = obj.Enabled end
+					obj.Enabled = false
+				end
+			end
+		else
+			for obj, v in pairs(originalLights) do
+				if obj and obj.Parent then pcall(function() obj.Enabled = v end) end
+			end
+			table.clear(originalLights)
+		end
+	end)
+end
+
+local function applyDisableAccessories(state)
+	pcall(function()
+		if state then
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr ~= lp and plr.Character then
+					for _, acc in ipairs(plr.Character:GetChildren()) do
+						if acc:IsA("Accessory") then
+							if originalAccessories[acc] == nil then originalAccessories[acc] = acc.Parent end
+							acc:Destroy()
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+local function applyDisableAnimations(state)
+	pcall(function()
+		if state then
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr ~= lp and plr.Character then
+					local animator = plr.Character:FindFirstChildOfClass("Animator")
+					if animator then
+						for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+							pcall(function() track:Stop() end)
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+applyLowQualityExtras = function()
+	pcall(function() applyDisableShadows(CONFIG.disableShadowsEnabled or State.AutoLowQualityActive) end)
+	pcall(function() applyDisablePostFx(CONFIG.disablePostFxEnabled or State.AutoLowQualityActive) end)
+	pcall(function() applyDisableAtmosphere(CONFIG.disableAtmosphereEnabled or State.AutoLowQualityActive) end)
+	pcall(function() applyDisableDecals(CONFIG.disableDecalsEnabled or State.AutoLowQualityActive) end)
+	pcall(function() applyDisableLights(CONFIG.disableLightsEnabled or State.AutoLowQualityActive) end)
+	pcall(function() applyDisableAccessories(CONFIG.disableAccessoriesEnabled or State.AutoLowQualityActive) end)
+	pcall(function() applyDisableAnimations(CONFIG.disableAnimationsEnabled or State.AutoLowQualityActive) end)
+end
 
 -- ================= VISUAL: NO PARTICLES =================
 local PARTICLE_CLASSES = {
@@ -1444,14 +1835,7 @@ applyFpsBooster = function()
 		Lighting.Brightness = 1
 	end)
 	pcall(function()
-		for _, obj in ipairs(WS:GetDescendants()) do
-			if obj:IsA("Light") or obj:IsA("SurfaceLight") or obj:IsA("SpotLight") or obj:IsA("PointLight") then
-				obj.Enabled = false
-			end
-		end
-	end)
-	pcall(function()
-		if setfpscap then setfpscap(60) end
+		if setfpscap then setfpscap(CONFIG.fpsCapEnabled and CONFIG.fpsCapValue or 60) end
 	end)
 end
 
@@ -1466,14 +1850,7 @@ restoreFpsBooster = function()
 		Lighting.Brightness = 1.2
 	end)
 	pcall(function()
-		for _, obj in ipairs(WS:GetDescendants()) do
-			if obj:IsA("Light") or obj:IsA("SurfaceLight") or obj:IsA("SpotLight") or obj:IsA("PointLight") then
-				obj.Enabled = true
-			end
-		end
-	end)
-	pcall(function()
-		if setfpscap then setfpscap(0) end
+		if setfpscap then setfpscap(CONFIG.fpsCapEnabled and CONFIG.fpsCapValue or 0) end
 	end)
 end
 
@@ -1484,12 +1861,8 @@ applyNoTexture = function()
 		if not map then return end
 		for _, obj in ipairs(map:GetDescendants()) do
 			if obj:IsA("BasePart") then
-				if originalMaterials[obj] == nil then
-					originalMaterials[obj] = obj.Material
-				end
-				pcall(function()
-					obj.Material = Enum.Material.SmoothPlastic
-				end)
+				if originalMaterials[obj] == nil then originalMaterials[obj] = obj.Material end
+				pcall(function() obj.Material = Enum.Material.SmoothPlastic end)
 			end
 		end
 	end)
@@ -1498,13 +1871,32 @@ end
 restoreTextures = function()
 	pcall(function()
 		for obj, mat in pairs(originalMaterials) do
-			if obj and obj.Parent then
-				pcall(function() obj.Material = mat end)
-			end
+			if obj and obj.Parent then pcall(function() obj.Material = mat end) end
 		end
 		table.clear(originalMaterials)
 	end)
 end
+
+-- ================= AUTO LOW QUALITY saat Nextbot Dekat =================
+safeLoop(function()
+	if not CONFIG.autoLowQualityOnNextbot then
+		if State.AutoLowQualityActive then
+			State.AutoLowQualityActive = false
+			pcall(function() applyLowQualityExtras() end)
+		end
+		return
+	end
+	local char = lp.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not hrp then return end
+	local nb, dist = findNearestNextbot(hrp.Position)
+	local should = nb ~= nil and dist <= CONFIG.autoLowQualityRadius
+	if should ~= State.AutoLowQualityActive then
+		State.AutoLowQualityActive = should
+		pcall(function() applyLowQualityExtras() end)
+		if should then notify("Auto Low Quality", "Nextbot dekat! Low Quality aktif.", 2) end
+	end
+end, 0.5)
 
 -- ================= SAFEZONE ESP =================
 local function updateSafeZoneEsp()
@@ -1532,21 +1924,13 @@ local function updateSafeZoneEsp()
 		local folder = map:FindFirstChild("SafeZones")
 		if folder then
 			for _, obj in ipairs(folder:GetDescendants()) do
-				if obj:IsA("BasePart") then
-					if not seen[obj] then
-						seen[obj] = true
-						table.insert(parts, obj)
-					end
-				end
+				if obj:IsA("BasePart") and not seen[obj] then seen[obj] = true; table.insert(parts, obj) end
 			end
 		end
 		for _, obj in ipairs(map:GetDescendants()) do
 			if obj:IsA("BasePart") and not seen[obj] then
 				local nm = obj.Name
-				if nm and nm:lower():find("safezone") then
-					seen[obj] = true
-					table.insert(parts, obj)
-				end
+				if nm and nm:lower():find("safezone") then seen[obj] = true; table.insert(parts, obj) end
 			end
 		end
 	end)
@@ -1605,9 +1989,7 @@ local function updateSafeZoneEsp()
 	end
 end
 
-safeLoop(function()
-	pcall(updateSafeZoneEsp)
-end, 0.3)
+safeLoop(function() pcall(updateSafeZoneEsp) end, 0.3)
 
 -- ================= VISUAL: ESP PLAYER =================
 local MAX_DISTANCE = 5000
@@ -1635,10 +2017,7 @@ local function ensurePlayerBillboard(char)
 		if not root or not root.Parent then return nil, nil, nil end
 		local bb = root:FindFirstChild("PlayerESP_Billboard")
 		local nameLbl, downedLbl
-		if bb and not bb:IsA("BillboardGui") then
-			pcall(function() bb:Destroy() end)
-			bb = nil
-		end
+		if bb and not bb:IsA("BillboardGui") then pcall(function() bb:Destroy() end); bb = nil end
 		if not bb then
 			bb = Instance.new("BillboardGui")
 			bb.Name = "PlayerESP_Billboard"
@@ -1691,10 +2070,7 @@ local function ensureNextbotBillboard(model)
 
 	local bb = root:FindFirstChild("NextbotESP_Billboard")
 	local headerLbl, nameLbl
-	if bb and not bb:IsA("BillboardGui") then
-		pcall(function() bb:Destroy() end)
-		bb = nil
-	end
+	if bb and not bb:IsA("BillboardGui") then pcall(function() bb:Destroy() end); bb = nil end
 	if not bb then
 		bb = Instance.new("BillboardGui")
 		bb.Name = "NextbotESP_Billboard"
@@ -1764,11 +2140,8 @@ local function updateNextbotEsp()
 			if isNextbot(obj) then
 				local bb, headerLbl, nameLbl = ensureNextbotBillboard(obj)
 				if bb and headerLbl and nameLbl then
-					if headerLbl.Text ~= "Nextbot! ⚠️" then
-						headerLbl.Text = "Nextbot! ⚠️"
-					end
+					if headerLbl.Text ~= "Nextbot! ⚠️" then headerLbl.Text = "Nextbot! ⚠️" end
 					headerLbl.TextColor3 = CONFIG.nextbotEspColor
-
 					local nm = obj.Name
 					if not nm or nm == "" then nm = "Unknown" end
 					local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head")
@@ -1778,9 +2151,7 @@ local function updateNextbotEsp()
 						distText = string.format("[%dm]", d)
 					end
 					local line = string.format('"%s" %s', nm, distText)
-					if nameLbl.Text ~= line then
-						nameLbl.Text = line
-					end
+					if nameLbl.Text ~= line then nameLbl.Text = line end
 					nameLbl.TextColor3 = CONFIG.nextbotEspColor
 				end
 			end
@@ -1788,9 +2159,7 @@ local function updateNextbotEsp()
 	end)
 end
 
-safeLoop(function()
-	pcall(updateNextbotEsp)
-end, 0.2)
+safeLoop(function() pcall(updateNextbotEsp) end, 0.2)
 
 -- ================= NEXTBOT WARNING NOTIFY =================
 safeLoop(function()
@@ -1800,12 +2169,10 @@ safeLoop(function()
 	local hrp = char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return end
 	local myPos = hrp.Position
-
 	pcall(function()
 		local playersFolder = WS:FindFirstChild("Players")
 		if not playersFolder then return end
 		local now = os.clock()
-
 		for _, obj in ipairs(playersFolder:GetChildren()) do
 			if isNextbot(obj) then
 				local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head")
@@ -1843,7 +2210,6 @@ local function ensureTracer(player)
 	if not cam then return nil end
 	local pg = lp:FindFirstChild("PlayerGui")
 	if not pg then return nil end
-
 	local sg = pg:FindFirstChild("AtomicESP_Extras")
 	if not sg then
 		sg = Instance.new("ScreenGui")
@@ -1853,7 +2219,6 @@ local function ensureTracer(player)
 		sg.DisplayOrder = 9998
 		sg.Parent = pg
 	end
-
 	local key = "Tracer_" .. player.Name
 	local line = sg:FindFirstChild(key)
 	if not line then
@@ -1871,7 +2236,6 @@ local function ensureBox(player)
 	if not CONFIG.boxEspEnabled then return nil end
 	local pg = lp:FindFirstChild("PlayerGui")
 	if not pg then return nil end
-
 	local sg = pg:FindFirstChild("AtomicESP_Extras")
 	if not sg then
 		sg = Instance.new("ScreenGui")
@@ -1881,7 +2245,6 @@ local function ensureBox(player)
 		sg.DisplayOrder = 9998
 		sg.Parent = pg
 	end
-
 	local key = "Box_" .. player.Name
 	local box = sg:FindFirstChild(key)
 	if not box then
@@ -1892,7 +2255,6 @@ local function ensureBox(player)
 		box.BorderSizePixel = 0
 		box.AnchorPoint = Vector2.new(0.5, 0.5)
 		box.Parent = sg
-
 		local stroke = Instance.new("UIStroke")
 		stroke.Name = "BoxStroke"
 		stroke.Color = CONFIG.boxColor
@@ -1908,17 +2270,14 @@ local function updateTracer(player, char)
 	local pg = lp:FindFirstChild("PlayerGui")
 	local sg = pg and pg:FindFirstChild("AtomicESP_Extras")
 	if not cam or not sg then return end
-
 	local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
 	if not root then return end
-
 	local pos, onScreen = cam:WorldToViewportPoint(root.Position)
 	if not onScreen then
 		local old = sg:FindFirstChild("Tracer_" .. player.Name)
 		if old then old.Visible = false end
 		return
 	end
-
 	local vp = cam.ViewportSize
 	local startX = vp.X * 0.5
 	local startY = vp.Y
@@ -1926,7 +2285,6 @@ local function updateTracer(player, char)
 	local dy = pos.Y - startY
 	local dist = math.sqrt(dx * dx + dy * dy)
 	local angle = math.atan2(dy, dx)
-
 	local line = ensureTracer(player)
 	if not line then return end
 	line.Visible = true
@@ -1940,7 +2298,6 @@ local function updateBox(player, char)
 	if not CONFIG.boxEspEnabled then return end
 	local cam = workspace.CurrentCamera
 	if not cam then return end
-
 	local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
 	if not root then return end
 	local pos, onScreen = cam:WorldToViewportPoint(root.Position)
@@ -1951,7 +2308,6 @@ local function updateBox(player, char)
 		if old then old.Visible = false end
 		return
 	end
-
 	local head = char:FindFirstChild("Head")
 	local topPart = head or root
 	local bottomPos = root.Position - Vector3.new(0, 3, 0)
@@ -1959,11 +2315,9 @@ local function updateBox(player, char)
 	local topScreen = cam:WorldToViewportPoint(topPos)
 	local bottomScreen = cam:WorldToViewportPoint(bottomPos)
 	if not topScreen or not bottomScreen then return end
-
 	local boxHeight = math.abs(bottomScreen.Y - topScreen.Y)
 	local boxWidth = boxHeight * 0.6
 	local centerY = (topScreen.Y + bottomScreen.Y) / 2
-
 	local box = ensureBox(player)
 	if not box then return end
 	box.Visible = true
@@ -2002,7 +2356,6 @@ updateAllPlayerEsp = function()
 		end)
 		return
 	end
-
 	pcall(function()
 		local activeChars = {}
 		for _, plr in ipairs(Players:GetPlayers()) do
@@ -2019,9 +2372,7 @@ updateAllPlayerEsp = function()
 							nameLbl.TextColor3 = downed and CONFIG.espDownedColor or CONFIG.espAliveColor
 							downedLbl.TextColor3 = CONFIG.espDownedColor
 							downedLbl.Visible = downed
-							if CONFIG.distanceEspEnabled then
-								updateDistance(plr, char, nameLbl)
-							end
+							if CONFIG.distanceEspEnabled then updateDistance(plr, char, nameLbl) end
 							playerEspChars[char] = { billboard = bb }
 						end
 					end
@@ -2034,17 +2385,6 @@ updateAllPlayerEsp = function()
 			if not activeChars[char] or not char or not char.Parent then
 				if data.billboard and data.billboard.Parent then pcall(function() data.billboard:Destroy() end) end
 				playerEspChars[char] = nil
-			end
-		end
-		local pg = lp:FindFirstChild("PlayerGui")
-		local sg = pg and pg:FindFirstChild("AtomicESP_Extras")
-		if sg then
-			for _, obj in ipairs(sg:GetChildren()) do
-				local parentName = string.match(obj.Name, "_" .. "(.+)$") or ""
-				local player = Players:FindFirstChild(parentName)
-				if not player or not player.Character then
-					pcall(function() obj:Destroy() end)
-				end
 			end
 		end
 	end)
@@ -2068,10 +2408,7 @@ local function findHealIcon()
 		local interact = center and center:FindFirstChild("Interact")
 		local interact2 = interact and interact:FindFirstChild("Interact")
 		local heal = interact2 and interact2:FindFirstChild("HealIcon")
-		if heal and heal:IsA("GuiButton") and heal.Visible then
-			cachedHealBtn = heal
-			return heal
-		end
+		if heal and heal:IsA("GuiButton") and heal.Visible then cachedHealBtn = heal; return heal end
 		return nil
 	end)
 	return ok and found or nil
@@ -2135,9 +2472,7 @@ pcall(function()
 
 	local function movementEnsureHook()
 		if movementHooked then return true end
-		local ok, Movement = pcall(function()
-			return require(ReplicatedStorage.Objects.Game.Character.Client.Movement)
-		end)
+		local ok, Movement = pcall(function() return require(ReplicatedStorage.Objects.Game.Character.Client.Movement) end)
 		if not ok or type(Movement) ~= "table" or Movement.Update == nil then return false end
 		if movementOldUpdate then return true end
 		movementOldUpdate = Movement.Update
@@ -2170,13 +2505,7 @@ pcall(function()
 		end
 	})
 
-	pcall(function()
-		task.spawn(function()
-			task.wait(1)
-			movementEnsureHook()
-		end)
-	end)
-
+	pcall(function() task.spawn(function() task.wait(1); movementEnsureHook() end) end)
 	pcall(function()
 		lp.CharacterAdded:Connect(function()
 			lastFriction = nil
@@ -2186,1247 +2515,872 @@ pcall(function()
 	end)
 end)
 
+-- ================= BODY PARTS (NEW) =================
+local function getVisualHumanoid()
+	local rigs = WS:FindFirstChild("Rigs")
+	local visualRig = rigs and rigs:FindFirstChild(lp.Name)
+	local h = visualRig and visualRig:FindFirstChildOfClass("Humanoid")
+	return visualRig, h
+end
+
+local function hideOneHead(head)
+	if not head or not head:IsA("BasePart") then return end
+	if savedHeadLTM[head] == nil then savedHeadLTM[head] = head.LocalTransparencyModifier end
+	head.LocalTransparencyModifier = 1
+	for _, child in ipairs(head:GetChildren()) do
+		if child:IsA("Decal") or child:IsA("Texture") then
+			if savedFaceTrans[child] == nil then savedFaceTrans[child] = child.Transparency end
+			child.Transparency = 1
+		end
+	end
+end
+
+local function restoreOneHead(head)
+	if not head or not head:IsA("BasePart") then return end
+	local saved = savedHeadLTM[head]
+	if saved ~= nil then
+		head.LocalTransparencyModifier = saved
+		savedHeadLTM[head] = nil
+	else
+		head.LocalTransparencyModifier = 0
+	end
+	for _, child in ipairs(head:GetChildren()) do
+		if child:IsA("Decal") or child:IsA("Texture") then
+			local s = savedFaceTrans[child]
+			if s ~= nil then
+				child.Transparency = s
+				savedFaceTrans[child] = nil
+			end
+		end
+	end
+end
+
+local function resolveHeads()
+	headCache = {}
+	local seen = {}
+	local function add(h)
+		if h and h:IsA("BasePart") and not seen[h] then
+			seen[h] = true
+			headCache[#headCache + 1] = h
+			if savedHeadLTM[h] == nil then hideOneHead(h) end
+		end
+	end
+	local visualRig = getVisualHumanoid()
+	if visualRig then add(visualRig:FindFirstChild("Head")) end
+	local char = lp.Character
+	if char then add(char:FindFirstChild("Head")) end
+	pcall(function()
+		local rigs = WS:FindFirstChild("Rigs")
+		local myRig = rigs and rigs:FindFirstChild(lp.Name)
+		if myRig then add(myRig:FindFirstChild("Head")) end
+	end)
+end
+
+local function applyHeadlessToAllHeads()
+	local now = os.clock()
+	if now - headResolvedAt > 0.5 then
+		headResolvedAt = now
+		resolveHeads()
+	end
+	for i = 1, #headCache do
+		local h = headCache[i]
+		if h.Parent and h.LocalTransparencyModifier ~= 1 then h.LocalTransparencyModifier = 1 end
+	end
+end
+
+local function restoreAllHeads()
+	for head, _ in pairs(savedHeadLTM) do pcall(function() restoreOneHead(head) end) end
+	savedHeadLTM = {}
+	savedFaceTrans = {}
+	pcall(function()
+		local visualRig = getVisualHumanoid()
+		if visualRig then
+			local h = visualRig:FindFirstChild("Head")
+			if h then h.LocalTransparencyModifier = 0 end
+		end
+		local char = lp.Character
+		if char then
+			local h = char:FindFirstChild("Head")
+			if h then h.LocalTransparencyModifier = 0 end
+		end
+	end)
+end
+
+local function stopHeadlessLoop()
+	if headlessLoopConn then pcall(function() headlessLoopConn:Disconnect() end); headlessLoopConn = nil end
+	if headlessCharConn then pcall(function() headlessCharConn:Disconnect() end); headlessCharConn = nil end
+end
+
+local function startHeadlessLoop()
+	stopHeadlessLoop()
+	headResolvedAt = -1
+	headlessLoopConn = RunService.RenderStepped:Connect(function()
+		if not CONFIG.headlessEnabled then return end
+		applyHeadlessToAllHeads()
+	end)
+	headlessCharConn = lp.CharacterAdded:Connect(function()
+		task.wait(0.3)
+		if CONFIG.headlessEnabled then applyHeadlessToAllHeads() end
+	end)
+end
+
+applyHeadless = function(enabled)
+	CONFIG.headlessEnabled = enabled
+	if enabled then
+		applyHeadlessToAllHeads()
+		startHeadlessLoop()
+		notify("Headless", "Headless applied (local).", 2)
+	else
+		stopHeadlessLoop()
+		restoreAllHeads()
+		notify("Headless", "Headless restored.", 2)
+	end
+end
+
+local KORBLOX_MESH = "rbxassetid://902942096"
+local KORBLOX_TEX = "rbxassetid://902843398"
+
+local function applyKorbloxOnce()
+	local visualRig = getVisualHumanoid()
+	local leg = visualRig and visualRig:FindFirstChild("Right Leg")
+	if not (leg and leg:IsA("BasePart")) then return false end
+	local m = leg:FindFirstChild("NeoKorblox")
+	if not m then
+		m = Instance.new("SpecialMesh")
+		m.Name = "NeoKorblox"
+		m.MeshType = Enum.MeshType.FileMesh
+		m.Parent = leg
+	end
+	if m.MeshId ~= KORBLOX_MESH then m.MeshId = KORBLOX_MESH end
+	if m.TextureId ~= KORBLOX_TEX then m.TextureId = KORBLOX_TEX end
+	return true
+end
+
+local function removeKorblox()
+	pcall(function()
+		local visualRig = getVisualHumanoid()
+		local leg = visualRig and visualRig:FindFirstChild("Right Leg")
+		local m = leg and leg:FindFirstChild("NeoKorblox")
+		if m then m:Destroy() end
+	end)
+end
+
+applyKorblox = function(enabled)
+	CONFIG.korbloxEnabled = enabled
+	if korbloxLoop then pcall(task.cancel, korbloxLoop); korbloxLoop = nil end
+	if enabled then
+		if not applyKorbloxOnce() then
+			CONFIG.korbloxEnabled = false
+			notify("Korblox", "Right Leg not found on visual rig.", 3)
+			return
+		end
+		korbloxLoop = task.spawn(function()
+			while CONFIG.korbloxEnabled do
+				task.wait(1)
+				pcall(applyKorbloxOnce)
+			end
+		end)
+		notify("Korblox", "Korblox Right Leg applied.", 2)
+	else
+		removeKorblox()
+		notify("Korblox", "Korblox restored.", 2)
+	end
+end
+
 -- ================= TAB: MISC =================
--- 1. AVATAR CHANGE
 do
-    local AvatarSection = MischTab:Section({ Title = "Avatar Change", Side = "Left", Collapsed = false })
-    local AvatarUsername = ""
+	local AvatarSec = MischTab:Section({ Title = "Avatar Change", Side = "Left", Collapsed = false })
+	local AvatarUsername = ""
+	AvatarSec:Input({
+		Title = "Username",
+		Placeholder = "Enter Roblox username...",
+		ClearTextOnFocus = false,
+		Callback = function(value) AvatarUsername = tostring(value or ""):match("^%s*(.-)%s*$") end
+	})
+	local function SetAvatarStatus(msg) notify("Avatar", msg, 3) end
+	local function ApplyAvatar()
+		if AvatarUsername == "" then SetAvatarStatus("Enter username first."); return end
+		local rig, visHum = getVisualHumanoid()
+		if not rig or not visHum then SetAvatarStatus("Visual R6 rig not found."); return end
+		if visHum.RigType ~= Enum.HumanoidRigType.R6 then SetAvatarStatus("Rig is not R6."); return end
+		SetAvatarStatus("Loading " .. AvatarUsername .. "...")
+		local ok, uid = pcall(function() return Players:GetUserIdFromNameAsync(AvatarUsername) end)
+		if not ok then SetAvatarStatus("User not found."); return end
+		local ok2, desc = pcall(function() return Players:GetHumanoidDescriptionFromUserId(uid) end)
+		if not ok2 then SetAvatarStatus("Failed to load avatar."); return end
+		local ok3 = pcall(function() visHum:ApplyDescriptionReset(desc) end)
+		if not ok3 then SetAvatarStatus("Failed to apply avatar."); return end
+		SetAvatarStatus("Avatar " .. AvatarUsername .. " applied!")
+	end
+	AvatarSec:Button({ Title = "Apply Avatar", Justify = "Center", Callback = ApplyAvatar })
 
-    AvatarSection:Input({
-        Title = "Username",
-        Placeholder = "Enter Roblox username...",
-        ClearTextOnFocus = false,
-        Callback = function(value)
-            AvatarUsername = tostring(value or ""):match("^%s*(.-)%s*$")
-        end
-    })
+	-- NEW: Custom Body Parts
+	local BodySec = MischTab:Section({ Title = "Custom Body Parts", Side = "Right", Collapsed = false })
+	local headlessToggle = BodySec:Toggle({
+		Title = "Headless Invisible Head",
+		Desc = "Hide head locally (survives first-person).",
+		Value = false,
+		Callback = function(enabled)
+			pcall(function() applyHeadless(enabled) end)
+			if not enabled then pcall(function() headlessToggle:SetValue(false) end) end
+		end
+	})
+	local korbloxToggle = BodySec:Toggle({
+		Title = "Korblox Right Leg",
+		Desc = "Apply Korblox mesh to visual rig right leg.",
+		Value = false,
+		Callback = function(enabled)
+			pcall(function() applyKorblox(enabled) end)
+			if not enabled then pcall(function() korbloxToggle:SetValue(false) end) end
+		end
+	})
+end
 
-    local function SetAvatarStatus(msg)
-        notify("Avatar", msg, 3)
-    end
+-- 2. Game Timer HUD (ROUND_TIMER_EXACT method)
+do
+	local TimerSection = MischTab:Section({ Title = "Game Timer HUD", Side = "Left", Collapsed = false })
+	local ROUND_TIMER_EXACT = {
+		RoundTimer = true,
+		IngameRoundTimer = true,
+		IntermissionTimer = true,
+	}
+	local timerForceOn = false
+	local timerConn = nil
 
-    local function GetAvatarVisualHumanoid()
-        local rigsFolder = WS:FindFirstChild("Rigs")
-        local visualRig = rigsFolder and rigsFolder:FindFirstChild(lp.Name)
-        local humanoid = visualRig and visualRig:FindFirstChildOfClass("Humanoid")
-        return visualRig, humanoid
-    end
+	local function forceNodeVisible(inst)
+		if not inst then return end
+		pcall(function()
+			if inst:IsA("LayerCollector") or inst:IsA("ScreenGui") then inst.Enabled = true end
+		end)
+		pcall(function()
+			if inst:IsA("GuiObject") then inst.Visible = true end
+		end)
+	end
 
-    local function ApplyAvatarByUsername()
-        if AvatarUsername == "" then
-            SetAvatarStatus("Enter a username first.")
-            return
-        end
+	local function forceRoundTimerOnly(inst)
+		forceNodeVisible(inst)
+		local p = inst.Parent
+		local g = 0
+		while p and g < 14 do
+			forceNodeVisible(p)
+			if p:IsA("ScreenGui") or p:IsA("LayerCollector") then break end
+			p = p.Parent
+			g = g + 1
+		end
+		pcall(function()
+			for _, d in ipairs(inst:GetDescendants()) do
+				if d.Name == "Timer" and d:IsA("TextLabel") then forceNodeVisible(d) end
+			end
+		end)
+	end
 
-        local visualRig, visualHumanoid = GetAvatarVisualHumanoid()
-        if not visualRig or not visualHumanoid then
-            SetAvatarStatus("Visual R6 rig not found.")
-            return
-        end
+	local function scanAndForceTimers()
+		local pg = lp:FindFirstChild("PlayerGui")
+		if not pg then return 0 end
+		local n = 0
+		for _, d in ipairs(pg:GetDescendants()) do
+			if ROUND_TIMER_EXACT[d.Name] then
+				forceRoundTimerOnly(d)
+				n = n + 1
+			end
+		end
+		return n
+	end
 
-        if visualHumanoid.RigType ~= Enum.HumanoidRigType.R6 then
-            SetAvatarStatus("Rig is not R6.")
-            return
-        end
+	local function setTimerForce(state)
+		timerForceOn = state
+		if timerConn then pcall(function() timerConn:Disconnect() end); timerConn = nil end
+		if not state then return end
+		scanAndForceTimers()
+		local acc = 0
+		timerConn = RunService.Heartbeat:Connect(function(dt)
+			if not timerForceOn then return end
+			acc = acc + dt
+			if acc < 0.25 then return end
+			acc = 0
+			scanAndForceTimers()
+		end)
+	end
 
-        SetAvatarStatus("Loading avatar " .. AvatarUsername .. "...")
+	TimerSection:Paragraph({
+		Title = "Round Timer Only",
+		Desc = "Shows ONLY the round timer counter (RoundTimer / IngameRoundTimer) — not the whole HUD.",
+	})
+	local timerToggle = TimerSection:Toggle({
+		Title = "Show Round Timer Always",
+		Value = CONFIG.timerHudState,
+		Callback = function(state) CONFIG.timerHudState = state; setTimerForce(state) end
+	})
+	UI_MAP.timerHudState = timerToggle
+	TimerSection:Button({
+		Title = "Force Round Timer Once",
+		Callback = function()
+			local n = scanAndForceTimers()
+			notify("Timer", "Forced " .. tostring(n) .. " timer(s).", 2)
+		end
+	})
+end
 
-        local okUser, userIdOrError = pcall(function()
-            return Players:GetUserIdFromNameAsync(AvatarUsername)
-        end)
-        if not okUser then
-            SetAvatarStatus("User not found.")
-            return
-        end
+-- 3. Server Control
+do
+	local ServerSection = MischTab:Section({ Title = "Server Control", Side = "Right", Collapsed = false })
+	local infoLabel
+	local function doRejoin()
+		if CONFIG.confirmRejoin then
+			confirmDialog("Rejoin Server", "Are you sure?", {
+				{ Title = "Yes", Variant = "Primary", Callback = function() pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp) end) end },
+				{ Title = "Cancel", Variant = "Tertiary", Callback = function() end },
+			})
+		else pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp) end) end
+	end
+	local function doServerHop()
+		task.spawn(function()
+			local ok, result = pcall(function()
+				local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100", game.PlaceId)
+				local body = game:HttpGet(url)
+				local data = HttpService:JSONDecode(body)
+				local servers = data and data.data or {}
+				for _, s in ipairs(servers) do
+					if s.id and s.playing and s.maxPlayers and s.playing < s.maxPlayers and s.id ~= game.JobId then return s end
+				end
+				return nil
+			end)
+			if ok and result then
+				local function go() notify("Server Hop", "Teleporting...", 3); pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, result.id, lp) end) end
+				if CONFIG.confirmRejoin then
+					confirmDialog("Server Hop", "Teleport to another server?", {
+						{ Title = "Yes", Variant = "Primary", Callback = go },
+						{ Title = "Cancel", Variant = "Tertiary", Callback = function() end },
+					})
+				else go() end
+			else notify("Server Hop", "No free server found.", 3) end
+		end)
+	end
+	infoLabel = ServerSection:Paragraph({ Title = "Current Server", Desc = "JobId: " .. tostring(game.JobId) .. "\nPlaceId: " .. tostring(game.PlaceId) })
+	ServerSection:Button({ Title = "Rejoin Server", Callback = doRejoin })
+	ServerSection:Button({ Title = "Server Hop", Callback = doServerHop })
+	ServerSection:Button({ Title = "Copy JobId", Callback = function() local ok = copyToClipboard(game.JobId); notify("Copied", ok and "JobId copied." or "Failed.", 2) end })
+	ServerSection:Button({ Title = "Copy PlaceId", Callback = function() local ok = copyToClipboard(tostring(game.PlaceId)); notify("Copied", ok and "PlaceId copied." or "Failed.", 2) end })
+end
 
-        local okDesc, descriptionOrError = pcall(function()
-            return Players:GetHumanoidDescriptionFromUserId(userIdOrError)
-        end)
-        if not okDesc then
-            SetAvatarStatus("Failed to load avatar description.")
-            return
-        end
+-- 4. TP to Player
+do
+	local TpSection = MischTab:Section({ Title = "Teleport to Player", Side = "Right", Collapsed = false })
+	local selectedName = nil
+	local followEnabled = false
+	local function refreshList()
+		local names = {}
+		for _, plr in ipairs(Players:GetPlayers()) do if plr ~= lp then table.insert(names, plr.Name) end end
+		return names
+	end
+	TpSection:Dropdown({ Title = "Select Player", Values = refreshList(), Value = nil, AllowNone = true, Callback = function(v) selectedName = v end })
+	TpSection:Button({ Title = "Refresh Player List", Callback = function() local names = refreshList(); notify("Player List", #names .. " players.", 2) end })
+	TpSection:Button({ Title = "TP to Player", Callback = function()
+		if not selectedName then notify("TP", "Select a player.", 2); return end
+		local target = Players:FindFirstChild(selectedName)
+		if not target or not target.Character then notify("TP", "Target not found.", 2); return end
+		local myHrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+		local theirHrp = target.Character:FindFirstChild("HumanoidRootPart")
+		if myHrp and theirHrp then pcall(function() myHrp.CFrame = theirHrp.CFrame + Vector3.new(0, 3, 0) end); notify("TP", "Teleported to " .. selectedName, 2) end
+	end })
+	TpSection:Toggle({ Title = "Follow Player", Desc = "Lock HRP to target HRP every frame.", Value = false, Callback = function(v)
+		followEnabled = v; followTarget = v and selectedName or nil
+		if followConn then pcall(function() followConn:Disconnect() end); followConn = nil end
+		if v then
+			followConn = RunService.Heartbeat:Connect(function()
+				if not followEnabled then return end
+				local target = followTarget and Players:FindFirstChild(followTarget)
+				local theirHrp = target and target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+				local myHrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+				if theirHrp and myHrp then pcall(function() myHrp.CFrame = theirHrp.CFrame + Vector3.new(0, 3, 0) end) end
+			end)
+		end
+	end })
+end
 
-        local camera = workspace.CurrentCamera
-        local oldCameraType = camera and camera.CameraType
-        local oldCameraSubject = camera and camera.CameraSubject
-        local oldCameraCFrame = camera and camera.CFrame
-        local oldCameraFocus = camera and camera.Focus
-        local oldFov = camera and camera.FieldOfView
+-- 5. Keybind Manager
+do
+	local KeySection = MischTab:Section({ Title = "Keybind Manager", Side = "Left", Collapsed = false })
+	local function applyKeybind(action, keyName)
+		KEYBINDS[action] = keyName
+		if keybindConns[action] then pcall(function() keybindConns[action]:Disconnect() end); keybindConns[action] = nil end
+		local keyCode = Enum.KeyCode[keyName]
+		if not keyCode then return end
+		keybindConns[action] = UserInputService.InputBegan:Connect(function(input, gpe)
+			if gpe then return end
+			if input.KeyCode ~= keyCode then return end
+			if action == "antiBot" then CONFIG.antiBotEnabled = not CONFIG.antiBotEnabled; notify("Anti Nextbot", CONFIG.antiBotEnabled and "ON" or "OFF", 2)
+			elseif action == "autoFarm" then CONFIG.farmEnabled = not CONFIG.farmEnabled; notify("Auto Farm", CONFIG.farmEnabled and "ON" or "OFF", 2)
+			elseif action == "spawnPart" then
+				CONFIG.spawnPartEnabled = not CONFIG.spawnPartEnabled
+				if CONFIG.spawnPartEnabled then pcall(function() createSpawnPart() end); task.wait(0.2); pcall(function() tpToSpawn() end) end
+				notify("Spawn Part", CONFIG.spawnPartEnabled and "ON" or "OFF", 2)
+			elseif action == "timerHud" then
+				if setTimerForce then local n = not (CONFIG.timerHudState == true); CONFIG.timerHudState = n; setTimerForce(n); notify("Timer HUD", n and "ON" or "OFF", 2) end
+			elseif action == "holdJumpBtn" then CONFIG.holdJumpButtonEnabled = not CONFIG.holdJumpButtonEnabled; notify("Hold Jump Button", CONFIG.holdJumpButtonEnabled and "ON" or "OFF", 2)
+			elseif action == "espPlayer" then CONFIG.playerEspEnabled = not CONFIG.playerEspEnabled; pcall(function() updateAllPlayerEsp() end); notify("ESP Player", CONFIG.playerEspEnabled and "ON" or "OFF", 2) end
+		end)
+	end
+	local function makeInput(title, action, defaultKey)
+		KeySection:Input({
+			Title = title, Placeholder = "Example: F1 / G / H", ClearTextOnFocus = false,
+			Callback = function(value)
+				local keyName = tostring(value or ""):upper():gsub("%s", "")
+				if keyName == "" then return end
+				if not Enum.KeyCode[keyName] then notify("Keybind", "Invalid key: " .. keyName, 2); return end
+				applyKeybind(action, keyName); notify("Keybind", title .. " → " .. keyName, 2)
+			end,
+		})
+		applyKeybind(action, defaultKey)
+	end
+	makeInput("Anti Nextbot Key", "antiBot", KEYBINDS.antiBot)
+	makeInput("Auto Farm Key", "autoFarm", KEYBINDS.autoFarm)
+	makeInput("Spawn Part Key", "spawnPart", KEYBINDS.spawnPart)
+	makeInput("Timer HUD Key", "timerHud", KEYBINDS.timerHud)
+	makeInput("Hold Jump Button Key", "holdJumpBtn", KEYBINDS.holdJumpBtn)
+	makeInput("ESP Player Key", "espPlayer", KEYBINDS.espPlayer)
+end
 
-        pcall(function()
-            if camera then
-                camera.CameraType = Enum.CameraType.Scriptable
-            end
-        end)
+-- 6. Round HUD
+do
+	local RoundSection = MischTab:Section({ Title = "Round HUD", Side = "Right", Collapsed = false })
+	local roundHudState = { enabled = false }
+	local rGui, uiRoundP, uiRoundA, uiRoundB, uiRoundC = nil, nil, nil, nil, nil
+	local frames, fpsAvg, hudAcc = 0, 1/60, 0
+	local dAlive, dDowned, dBots = 0, 0, 0
+	local function ensureRoundGui()
+		if rGui and rGui.Parent then return end
+		if rGui then pcall(function() rGui:Destroy() end) end
+		rGui = Instance.new("ScreenGui"); rGui.Name = "AtomicRoundHUD_Gui"; rGui.ResetOnSpawn = false; rGui.DisplayOrder = 999998; rGui.IgnoreGuiInset = true
+		local okp = pcall(function() rGui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
+		if not okp or not rGui.Parent then rGui.Parent = lp:WaitForChild("PlayerGui") end
+		uiRoundP = Instance.new("Frame"); uiRoundP.Name = "RoundPanel"; uiRoundP.Position = UDim2.new(0, 12, 0, 12); uiRoundP.Size = UDim2.new(0, 240, 0, 90); uiRoundP.BackgroundColor3 = Color3.fromRGB(0, 0, 0); uiRoundP.BackgroundTransparency = 0.35; uiRoundP.BorderSizePixel = 0; uiRoundP.Visible = false; uiRoundP.Parent = rGui
+		Instance.new("UICorner", uiRoundP).CornerRadius = UDim.new(0, 8)
+		local stroke = Instance.new("UIStroke", uiRoundP); stroke.Color = Color3.fromRGB(255, 255, 255); stroke.Thickness = 1.2; stroke.Transparency = 0.5
+		local function mkLbl(y)
+			local l = Instance.new("TextLabel"); l.BackgroundTransparency = 1; l.Position = UDim2.new(0, 12, 0, y); l.Size = UDim2.new(1, -24, 0, 24); l.TextColor3 = Color3.fromRGB(255, 255, 255); l.TextSize = 16; l.Font = Enum.Font.GothamBold; l.TextXAlignment = Enum.TextXAlignment.Left; l.Parent = uiRoundP; return l
+		end
+		uiRoundA = mkLbl(8); uiRoundB = mkLbl(34); uiRoundC = mkLbl(60)
+	end
+	local function refreshRoundData()
+		local alive, downed, bots = 0, 0, 0
+		local pf = WS:FindFirstChild("Players")
+		if pf then
+			for _, m in ipairs(pf:GetChildren()) do
+				if m:GetAttribute("Team") == "Nextbot" then bots = bots + 1
+				else
+					local st = m:GetAttribute("State")
+					if st == "Downed" or st == "Dead" then downed = downed + 1 else alive = alive + 1 end
+				end
+			end
+		end
+		dAlive, dDowned, dBots = alive, downed, bots
+	end
+	RunService.RenderStepped:Connect(function(dt)
+		frames = frames + 1; fpsAvg = fpsAvg * 0.9 + dt * 0.1
+		if not roundHudState.enabled then if rGui then pcall(function() rGui:Destroy() end); rGui = nil end; return end
+		ensureRoundGui()
+		hudAcc = hudAcc + dt
+		if hudAcc >= 0.2 then hudAcc = 0; pcall(refreshRoundData) end
+		if uiRoundP then
+			uiRoundP.Visible = roundHudState.enabled
+			if roundHudState.enabled then
+				uiRoundA.Text = string.format("ALIVE %d  DOWNED %d", dAlive, dDowned)
+				uiRoundB.Text = string.format("NEXTBOTS %d", dBots)
+				local ping = 0
+				pcall(function() ping = math.floor(game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()) end)
+				uiRoundC.Text = string.format("PING %dms  FPS %d", ping, math.floor(1 / math.max(fpsAvg, 0.001)))
+			end
+		end
+	end)
+	RoundSection:Toggle({ Title = "Show Round HUD", Desc = "Show Alive, Downed, Nextbots, Ping, FPS.", Value = false, Callback = function(state) roundHudState.enabled = state == true; ensureRoundGui(); if uiRoundP then uiRoundP.Visible = roundHudState.enabled end end })
+end
 
-        local okApply, applyError = pcall(function()
-            visualHumanoid:ApplyDescriptionReset(descriptionOrError)
-        end)
+-- 7. Waypoint System
+do
+	local WpSec = MischTab:Section({ Title = "Waypoint System", Side = "Left", Collapsed = false })
+	for i = 1, 5 do waypoints[i] = nil end
+	for i = 1, 5 do
+		WpSec:Paragraph({ Title = "Slot " .. i, Desc = "Belum ada waypoint." })
+		WpSec:Button({ Title = "Save Pos → Slot " .. i, Callback = function()
+			local char = lp.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			if not hrp then notify("Waypoint", "No character.", 2); return end
+			waypoints[i] = hrp.CFrame + Vector3.new(0, 3, 0); notify("Waypoint", "Slot " .. i .. " saved.", 2)
+		end })
+		WpSec:Button({ Title = "TP to Slot " .. i, Callback = function()
+			if not waypoints[i] then notify("Waypoint", "Slot " .. i .. " kosong.", 2); return end
+			local char = lp.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			if hrp then pcall(function() hrp.CFrame = waypoints[i] end); notify("Waypoint", "TP to Slot " .. i, 2) end
+		end })
+		WpSec:Button({ Title = "Delete Slot " .. i, Callback = function() waypoints[i] = nil; notify("Waypoint", "Slot " .. i .. " deleted.", 2) end })
+	end
+end
 
-        if not okApply then
-            pcall(function()
-                if camera then
-                    if oldCameraCFrame then camera.CFrame = oldCameraCFrame end
-                    if oldCameraFocus then camera.Focus = oldCameraFocus end
-                    if oldFov then camera.FieldOfView = oldFov end
-                    if oldCameraSubject and oldCameraSubject.Parent then
-                        camera.CameraSubject = oldCameraSubject
-                    end
-                    camera.CameraType = oldCameraType or Enum.CameraType.Custom
-                end
-            end)
-            SetAvatarStatus("Failed to apply avatar.")
-            return
-        end
+-- 8. SafeZone Manager
+do
+	local SzSec = MischTab:Section({ Title = "SafeZone Manager", Side = "Right", Collapsed = false })
+	local szList = {}
+	local function refreshSz()
+		szList = {}
+		local map = WS:FindFirstChild("Map")
+		if not map then return end
+		local function addFolder(f)
+			if not f then return end
+			for _, obj in ipairs(f:GetDescendants()) do
+				if obj:IsA("BasePart") and obj.CanCollide and not table.find(szList, obj) then table.insert(szList, obj) end
+			end
+		end
+		addFolder(map:FindFirstChild("SafeZones"))
+		for _, obj in ipairs(map:GetDescendants()) do
+			if obj:IsA("BasePart") and obj.CanCollide and obj.Name and obj.Name:lower():find("safezone") then
+				if not table.find(szList, obj) then table.insert(szList, obj) end
+			end
+		end
+	end
+	SzSec:Button({ Title = "Refresh SafeZone List", Callback = function() refreshSz(); notify("SafeZone", #szList .. " SafeZone.", 2) end })
+	SzSec:Button({ Title = "TP to Nearest SafeZone", Callback = function()
+		refreshSz()
+		local char = lp.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); if not hrp then return end
+		local best, bestD = nil, math.huge
+		for _, p in ipairs(szList) do local d = (p.Position - hrp.Position).Magnitude; if d < bestD then best, bestD = p, d end end
+		if best then pcall(function() hrp.CFrame = CFrame.new(best.Position + Vector3.new(0, 3, 0)) end); notify("SafeZone", "TP terdekat.", 2) else notify("SafeZone", "Tidak ada.", 2) end
+	end })
+	SzSec:Button({ Title = "TP to Farthest SafeZone", Callback = function()
+		refreshSz()
+		local char = lp.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); if not hrp then return end
+		local best, bestD = nil, -1
+		for _, p in ipairs(szList) do local d = (p.Position - hrp.Position).Magnitude; if d > bestD then best, bestD = p, d end end
+		if best then pcall(function() hrp.CFrame = CFrame.new(best.Position + Vector3.new(0, 3, 0)) end); notify("SafeZone", "TP terjauh.", 2) else notify("SafeZone", "Tidak ada.", 2) end
+	end })
+end
 
-        task.wait(0.1)
-        local _, newVisualHumanoid = GetAvatarVisualHumanoid()
+-- 9. Teleport History
+do
+	local HistSec = MischTab:Section({ Title = "Teleport History", Side = "Left", Collapsed = false })
+	local prevPos = nil
+	HistSec:Button({ Title = "Save Current Pos", Callback = function()
+		local char = lp.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if hrp then prevPos = hrp.CFrame; notify("History", "Saved.", 2) end
+	end })
+	HistSec:Button({ Title = "Back to Previous Pos", Callback = function()
+		if not prevPos then notify("History", "Belum ada.", 2); return end
+		local char = lp.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if hrp then pcall(function() hrp.CFrame = prevPos end); notify("History", "Back.", 2) end
+	end })
+end
 
-        pcall(function()
-            if camera then
-                if oldCameraCFrame then camera.CFrame = oldCameraCFrame end
-                if oldCameraFocus then camera.Focus = oldCameraFocus end
-                if oldFov then camera.FieldOfView = oldFov end
+-- 10. Character Info
+do
+	local InfoSec = MischTab:Section({ Title = "Character Info", Side = "Right", Collapsed = false })
+	local infoLbl = InfoSec:Paragraph({ Title = "Info", Desc = "Loading..." })
+	task.spawn(function()
+		while running do
+			task.wait(0.5)
+			local char = lp.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			local hum2 = char and char:FindFirstChildOfClass("Humanoid")
+			local downed = isCharDowned(char)
+			local s
+			if hum2 and hrp then
+				s = string.format("HP: %d/%d | Speed: %.0f | Jump: %.0f\nPos: %.0f, %.0f, %.0f\nStatus: %s",
+					hum2.Health, hum2.MaxHealth, hum2.WalkSpeed, hum2.JumpPower,
+					hrp.Position.X, hrp.Position.Y, hrp.Position.Z, downed and "DOWNED" or "ALIVE")
+			else s = "Character not loaded." end
+			if infoLbl and infoLbl.SetDesc then pcall(function() infoLbl:SetDesc(s) end) end
+		end
+	end)
+end
 
-                if newVisualHumanoid and newVisualHumanoid.Parent and newVisualHumanoid.RootPart then
-                    camera.CameraSubject = newVisualHumanoid
-                elseif oldCameraSubject and oldCameraSubject.Parent then
-                    camera.CameraSubject = oldCameraSubject
-                else
-                    local localHum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-                    if localHum then camera.CameraSubject = localHum end
-                end
-                camera.CameraType = oldCameraType or Enum.CameraType.Custom
-            end
-        end)
+-- 11. Stats
+do
+	local StatSec = MischTab:Section({ Title = "Stats", Side = "Left", Collapsed = false })
+	local statLbl = StatSec:Paragraph({ Title = "Survival Stats", Desc = "Loading..." })
+	task.spawn(function()
+		while running do
+			task.wait(1)
+			local uptime = math.floor(os.clock() - stats.startTime)
+			local h = math.floor(uptime / 3600); local m = math.floor((uptime % 3600) / 60); local s = uptime % 60
+			local str = string.format("Survival: %02d:%02d:%02d\nEscapes: %d | TPs: %d", h, m, s, stats.escapes, stats.teleports)
+			if statLbl and statLbl.SetDesc then pcall(function() statLbl:SetDesc(str) end) end
+		end
+	end)
+end
 
-        SetAvatarStatus("Avatar " .. AvatarUsername .. " applied!")
-    end
+-- 12. Quick Actions
+do
+	local QaSec = MischTab:Section({ Title = "Quick Actions", Side = "Right", Collapsed = false })
+	QaSec:Button({ Title = "All ESP ON", Callback = function()
+		CONFIG.playerEspEnabled = true; CONFIG.nextbotEspEnabled = true; CONFIG.safeZoneEspEnabled = true; CONFIG.tracerEspEnabled = true; CONFIG.boxEspEnabled = true; CONFIG.distanceEspEnabled = true
+		pcall(function() updateAllPlayerEsp() end); notify("ESP", "Semua ON.", 2)
+	end })
+	QaSec:Button({ Title = "All ESP OFF", Callback = function()
+		CONFIG.playerEspEnabled = false; CONFIG.nextbotEspEnabled = false; CONFIG.safeZoneEspEnabled = false; CONFIG.tracerEspEnabled = false; CONFIG.boxEspEnabled = false; CONFIG.distanceEspEnabled = false
+		pcall(function() updateAllPlayerEsp() end); notify("ESP", "Semua OFF.", 2)
+	end })
+	QaSec:Button({ Title = "Copy My Position", Callback = function()
+		local char = lp.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); if not hrp then return end
+		local s = string.format("%.1f, %.1f, %.1f", hrp.Position.X, hrp.Position.Y, hrp.Position.Z)
+		copyToClipboard(s); notify("Position", s, 3)
+	end })
+	local antiStuckOn = false
+	QaSec:Toggle({ Title = "Anti Stuck", Desc = "Auto TP ke SafeZone jika diam > 5 detik.", Value = false, Callback = function(s)
+		antiStuckOn = s
+		if s then
+			task.spawn(function()
+				local lastPos = nil; local stillSince = 0
+				while antiStuckOn and running do
+					task.wait(1)
+					local char = lp.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart")
+					if hrp then
+						if not lastPos or (hrp.Position - lastPos).Magnitude > 1 then lastPos = hrp.Position; stillSince = os.clock()
+						elseif os.clock() - stillSince > 5 then
+							local map = WS:FindFirstChild("Map")
+							if map and map:FindFirstChild("SafeZones") then
+								for _, p in ipairs(map.SafeZones:GetDescendants()) do
+									if p:IsA("BasePart") and p.CanCollide then
+										pcall(function() hrp.CFrame = CFrame.new(p.Position + Vector3.new(0, 3, 0)) end)
+										stillSince = os.clock(); break
+									end
+								end
+							end
+						end
+					end
+				end
+			end)
+		end
+	end })
+end
 
-    AvatarSection:Button({
-        Title = "Apply Avatar",
-        Justify = "Center",
-        Callback = ApplyAvatarByUsername
-    })
+-- 13. Debug
+do
+	local DbgSec = MischTab:Section({ Title = "Debug", Side = "Left", Collapsed = false })
+	DbgSec:Toggle({ Title = "Debug Errors", Desc = "Print error ke F9.", Value = CONFIG.debugErrors, Callback = function(s) CONFIG.debugErrors = s end })
 end
 
 -- ============================================================
--- 2. GAME TIMER HUD
+-- TAB: CONFIG
 -- ============================================================
 do
-    local TimerSection = MischTab:Section({ Title = "Game Timer HUD", Side = "Left", Collapsed = false })
-
-    local timerForceOn = false
-    local renderConn = nil
-    local timeEventConn = nil
-    local lastForce = 0
-    local FORCE_INTERVAL = 0.001
-
-    local currentSeconds = 0
-    local lastTickClock = os.clock()
-    local serverTimeReceived = false
-    local lastRoundSig = nil
-
-    local ROUND_CONTAINER_NAMES = {
-        RoundTimer = true,
-        IngameRoundTimer = true,
-        IntermissionTimer = true,
-    }
-
-    local cachedStateSvc, stateSvcTriedAt = nil, 0
-    local function getStateSvc()
-        if cachedStateSvc then return cachedStateSvc end
-        local now = os.clock()
-        if now - stateSvcTriedAt < 2 then return nil end
-        stateSvcTriedAt = now
-        local ok, svc = pcall(function()
-            local rs = ReplicatedStorage
-            local services = rs and rs:FindFirstChild("Services")
-            local data = services and services:FindFirstChild("Data")
-            local mod = data and data:FindFirstChild("ServerStateRegistryService")
-            if not mod then return nil end
-            return require(mod)
-        end)
-        if ok and svc then cachedStateSvc = svc end
-        return cachedStateSvc
-    end
-
-    local function findTimeRemote()
-        local ok, r = pcall(function()
-            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-            if not remotes then return nil end
-            local registry = remotes:FindFirstChild("Registry")
-            if not registry then return nil end
-            return registry:FindFirstChild("UpdateServerStateRegistryUnreliable", true)
-        end)
-        if ok then return r end
-        return nil
-    end
-
-    local function formatTime(sec)
-        sec = math.max(0, math.floor(tonumber(sec) or 0))
-        return string.format("%d:%02d", math.floor(sec / 60), sec % 60)
-    end
-
-    local function isRealTimerLabel(obj)
-        if not obj or not obj:IsA("TextLabel") then return false end
-        if obj.Name ~= "Timer" then return false end
-        local p = obj
-        for _ = 1, 5 do
-            p = p.Parent
-            if not p then return false end
-            if p.Name == "IngameRoundTimer" or p.Name == "RoundTimer" or p.Name == "IntermissionTimer" then
-                return true
-            end
-            if p.Name == "Round" or p.Name == "GameHud" then return false end
-        end
-        return false
-    end
-
-    local function forceContainerVisible(container)
-        if not container then return end
-        pcall(function()
-            if container:IsA("GuiObject") and container.Visible ~= true then
-                container.Visible = true
-            end
-        end)
-    end
-
-    local function forceTimerNode(label)
-        if not isRealTimerLabel(label) then return end
-        pcall(function()
-            if label.Visible ~= true then label.Visible = true end
-            if not serverTimeReceived then
-                local formatted = formatTime(currentSeconds)
-                if label.Text ~= formatted then
-                    label.Text = formatted
-                end
-            end
-        end)
-        local p = label.Parent
-        local guard = 0
-        while p and guard < 4 do
-            if ROUND_CONTAINER_NAMES[p.Name] then
-                forceContainerVisible(p)
-            elseif p.Name == "Round" or p.Name == "GameHud" then
-                break
-            end
-            p = p.Parent
-            guard = guard + 1
-        end
-    end
-
-    local function scanAndForceTimers()
-        local pg = lp:FindFirstChild("PlayerGui")
-        if not pg then return 0 end
-        local n = 0
-        local gameHud = pg:FindFirstChild("GameHud")
-        local scanRoot = (gameHud and gameHud:FindFirstChild("Round")) or pg
-        for _, d in ipairs(scanRoot:GetDescendants()) do
-            if isRealTimerLabel(d) then
-                forceTimerNode(d)
-                n = n + 1
-            end
-        end
-        return n
-    end
-
-    local function readServerTime()
-        local svc = getStateSvc()
-        if svc then
-            local ok, t = pcall(function() return svc:Get("Time") end)
-            if ok and type(t) == "number" then return t end
-            local ok2, t2 = pcall(function() return svc:GetState("Time") end)
-            if ok2 and type(t2) == "number" then return t2 end
-            local ok3, t3 = pcall(function() return svc.Get("Time") end)
-            if ok3 and type(t3) == "number" then return t3 end
-        end
-        return nil
-    end
-
-    local function readRoundStatus()
-        local svc = getStateSvc()
-        if svc then
-            local ok, st = pcall(function() return svc:Get("RoundStatus") end)
-            if ok and st ~= nil then return st end
-            local ok2, st2 = pcall(function() return svc:GetState("RoundStatus") end)
-            if ok2 and st2 ~= nil then return st2 end
-        end
-        return nil
-    end
-
-    local function computeRoundSig()
-        local sigParts = {}
-
-        local st = readRoundStatus()
-        if st ~= nil then
-            table.insert(sigParts, "S:" .. tostring(st))
-        end
-
-        local pg = lp:FindFirstChild("PlayerGui")
-        local gameHud = pg and pg:FindFirstChild("GameHud")
-        local round = gameHud and gameHud:FindFirstChild("Round")
-        if round then
-            for _, name in ipairs({"NormalRound", "PreRound", "Queue", "RoundTimer"}) do
-                local node = round:FindFirstChild(name)
-                if node and node:IsA("GuiObject") then
-                    table.insert(sigParts, name .. ":" .. tostring(node.Visible))
-                end
-            end
-        end
-
-        if #sigParts == 0 then return nil end
-        return table.concat(sigParts, "|")
-    end
-
-    local function sendTimeSignal(seconds)
-        local remote = findTimeRemote()
-        if not remote or type(firesignal) ~= "function" then return false end
-        local ok = pcall(function()
-            firesignal(remote.OnClientEvent, "Time", math.floor(seconds))
-        end)
-        return ok
-    end
-
-    setTimerForce = function(state)
-        timerForceOn = state
-
-        if renderConn then pcall(function() renderConn:Disconnect() end) renderConn = nil end
-        if timeEventConn then pcall(function() timeEventConn:Disconnect() end) timeEventConn = nil end
-
-        if not state then return end
-
-        local remote = findTimeRemote()
-        if remote then
-            local ok = pcall(function()
-                timeEventConn = remote.OnClientEvent:Connect(function(stateType, value)
-                    if stateType == "Time" and type(value) == "number" then
-                        serverTimeReceived = true
-                        currentSeconds = math.max(0, math.floor(value + 0.5))
-                        lastTickClock = os.clock()
-                    end
-                end)
-            end)
-            if not ok then timeEventConn = nil end
-        end
-
-        lastRoundSig = computeRoundSig()
-
-        local sv = readServerTime()
-        if sv then
-            serverTimeReceived = true
-            currentSeconds = math.max(0, math.floor(sv + 0.5))
-        else
-            serverTimeReceived = false
-            currentSeconds = 0
-        end
-        lastTickClock = os.clock()
-        scanAndForceTimers()
-
-        notify("Timer", "Timer HUD ON. Source: ServerStateRegistryService/Remote Time.", 3)
-
-        renderConn = RunService.RenderStepped:Connect(function()
-            if not timerForceOn then return end
-            local now = os.clock()
-            if now - lastForce < FORCE_INTERVAL then return end
-            lastForce = now
-
-            local rs = computeRoundSig()
-            if rs ~= lastRoundSig then
-                lastRoundSig = rs
-                local sv2 = readServerTime()
-                if sv2 then
-                    serverTimeReceived = true
-                    currentSeconds = math.max(0, math.floor(sv2 + 0.5))
-                    lastTickClock = now
-                end
-            end
-
-            scanAndForceTimers()
-
-            if now - lastTickClock >= 1 then
-                lastTickClock = now
-                local svNow = readServerTime()
-                if svNow then
-                    serverTimeReceived = true
-                    currentSeconds = math.max(0, math.floor(svNow + 0.5))
-                end
-            end
-        end)
-    end
-
-    local timerToggle = TimerSection:Toggle({
-        Title = "Show Round Timer Always",
-        Desc = "Source: ServerStateRegistryService:Get('Time') + Remote Time.",
-        Value = CONFIG.timerHudState,
-        Callback = function(state)
-            CONFIG.timerHudState = state
-            setTimerForce(state)
-        end
-    })
-    UI_MAP.timerHudState = timerToggle
-
-    TimerSection:Button({
-        Title = "Force Round Timer Once",
-        Callback = function()
-            local n = scanAndForceTimers()
-            local sv = readServerTime()
-            if sv then
-                serverTimeReceived = true
-                currentSeconds = math.max(0, math.floor(sv + 0.5))
-                lastTickClock = os.clock()
-            else
-                sendTimeSignal(currentSeconds)
-            end
-            notify("Timer", "Forced " .. tostring(n) .. " label(s) | serverTime=" .. tostring(sv ~= nil) .. " | " .. formatTime(currentSeconds), 2)
-        end
-    })
-
-    TimerSection:Button({
-        Title = "Debug Timer (see console F9)",
-        Callback = function()
-            local svc = getStateSvc()
-            local sv = readServerTime()
-            local st = readRoundStatus()
-            local remote = findTimeRemote()
-            local n = scanAndForceTimers()
-
-            print("=== Timer Debug ===")
-            print("StateSvc:", svc ~= nil)
-            print("RoundStatus:", tostring(st))
-            print("Time:", tostring(sv))
-            print("Remote:", remote ~= nil)
-            print("TimerLabels found:", n)
-            print("currentSeconds:", currentSeconds, "serverTimeReceived:", serverTimeReceived)
-            print("RoundSig:", tostring(lastRoundSig))
-
-            notify("Debug Timer", "svc=" .. tostring(svc ~= nil) .. " time=" .. tostring(sv) .. " remote=" .. tostring(remote ~= nil) .. " labels=" .. tostring(n), 5)
-        end
-    })
+	local ConfigSection = ConfigTab:Section({ Title = "Config Management", Side = "Left", Collapsed = false })
+	local function applyConfig(newCfg)
+		if not newCfg then return end
+		for k, v in pairs(newCfg) do
+			if CONFIG[k] ~= nil then CONFIG[k] = v
+				local ui = UI_MAP[k]
+				if ui and ui.Set then pcall(function() ui:Set(v) end) end
+			end
+		end
+		pcall(function()
+			local char = lp.Character; local h = char and char:FindFirstChildOfClass("Humanoid")
+			if h then
+				if CONFIG.jumpPowerEnabled then h.UseJumpPower = true; h.JumpPower = CONFIG.jumpPowerValue end
+				h.WalkSpeed = CONFIG.valueSpeed
+			end
+		end)
+		if setTimerForce then pcall(function() setTimerForce(CONFIG.timerHudState == true) end) end
+		if CONFIG.fullbrightEnabled then pcall(function() applyFullbright() end) end
+		if CONFIG.nightSkyEnabled then pcall(function() applyNightSky() end) end
+		if CONFIG.noFogEnabled then pcall(function() applyNoFog() end) end
+		if CONFIG.noParticlesEnabled then pcall(function() hideAllParticles() end) else pcall(function() restoreAllParticles() end) end
+		if CONFIG.noTextureEnabled then pcall(function() applyNoTexture() end) else pcall(function() restoreTextures() end) end
+		if CONFIG.fpsBoosterEnabled then pcall(function() applyFpsBooster() end) else pcall(function() restoreFpsBooster() end) end
+		pcall(function() applyLowQualityExtras() end)
+		if CONFIG.backgroundImageEnabled then
+			local img = (CONFIG.backgroundImageUrl and CONFIG.backgroundImageUrl ~= "") and CONFIG.backgroundImageUrl or BG_MAIN_IMAGE
+			pcall(function() if Window and Window.SetBackgroundImage then Window:SetBackgroundImage(img) end end)
+		else
+			pcall(function() if Window and Window.SetBackgroundImage then Window:SetBackgroundImage(nil) end end)
+		end
+		pcall(function() applyHeadless(CONFIG.headlessEnabled) end)
+		pcall(function() applyKorblox(CONFIG.korbloxEnabled) end)
+	end
+	local PROFILES = {
+		Default = {},
+		Farm = { farmEnabled = true, antiBotEnabled = true, spawnPartEnabled = true, playerEspEnabled = true, nextbotEspEnabled = true, timerHudState = true, fullbrightEnabled = true, noFogEnabled = true },
+		["Anti Nextbot"] = { antiBotEnabled = true, nextbotEspEnabled = true, nextbotWarnNotifyEnabled = true, safeZoneEspEnabled = true, spawnPartEnabled = true, timerHudState = true },
+		Visual = { playerEspEnabled = true, nextbotEspEnabled = true, tracerEspEnabled = true, boxEspEnabled = true, distanceEspEnabled = true, safeZoneEspEnabled = true },
+		["Max Perf"] = { fpsBoosterEnabled = true, noTextureEnabled = true, noParticlesEnabled = true, fullbrightEnabled = true, noFogEnabled = true, disableShadowsEnabled = true, disablePostFxEnabled = true, disableAtmosphereEnabled = true, disableDecalsEnabled = true, disableLightsEnabled = true, playerEspEnabled = false, nextbotEspEnabled = false },
+	}
+	ConfigSection:Button({ Title = "Save Config", Callback = function()
+		if not (writefile and HttpService) then notify("Config", "Executor tidak mendukung writefile.", 3); return end
+		if writeConfigFile() then notify("Config", "Saved to " .. CONFIG_FILE, 3) else notify("Config", "Failed.", 3) end
+	end })
+	ConfigSection:Button({ Title = "Load Config", Callback = function()
+		if not (readfile and isfile) then notify("Config", "Executor tidak mendukung readfile.", 3); return end
+		if not isfile(CONFIG_FILE) then notify("Config", "config.json not found.", 3); return end
+		local data = readConfigFile()
+		if data then applyConfig(data); notify("Config", "Loaded.", 3) else notify("Config", "Failed.", 3) end
+	end })
+	ConfigSection:Button({ Title = "Reset Config", Callback = function()
+		local function doReset()
+			for k, v in pairs(DEFAULT_CONFIG) do CONFIG[k] = v end
+			applyConfig(DEFAULT_CONFIG); notify("Config", "Reset.", 3)
+		end
+		if CONFIG.confirmDestroy then
+			confirmDialog("Reset Config", "Reset all config to default?", {
+				{ Title = "Yes", Variant = "Primary", Callback = doReset },
+				{ Title = "Cancel", Variant = "Tertiary", Callback = function() end },
+			})
+		else doReset() end
+	end })
+	ConfigSection:Dropdown({
+		Title = "Config Profile",
+		Values = {"Default", "Farm", "Anti Nextbot", "Visual", "Max Perf"},
+		Value = "Default",
+		AllowNone = false,
+		Callback = function(selected)
+			if PROFILES[selected] then
+				local merged = {}
+				for k, v in pairs(DEFAULT_CONFIG) do merged[k] = v end
+				for k, v in pairs(PROFILES[selected]) do merged[k] = v end
+				applyConfig(merged); notify("Profile", "Applied: " .. selected, 3)
+			end
+		end,
+	})
+	local autoSave = false
+	ConfigSection:Toggle({ Title = "Auto Save", Desc = "Save every 10s.", Value = false, Callback = function(v) autoSave = v end })
+	task.spawn(function() while true do task.wait(10); if autoSave then pcall(writeConfigFile) end end end)
+	ConfigSection:Toggle({ Title = "Auto Load On Execute", Desc = "Auto load config.json.", Value = false, Callback = function(v) CONFIG.autoLoadOnExecute = v end })
+	ConfigSection:Button({ Title = "Export Config (Copy JSON)", Callback = function()
+		local ok = pcall(function()
+			local data = {}
+			for k, v in pairs(CONFIG) do if type(v) == "number" or type(v) == "string" or type(v) == "boolean" then data[k] = v end end
+			copyToClipboard(HttpService:JSONEncode(data))
+		end)
+		notify("Export", ok and "Copied." or "Failed.", 3)
+	end })
+	local importInput = nil
+	importInput = ConfigSection:Input({ Title = "Import Config (Paste JSON)", Placeholder = "Paste JSON...", ClearTextOnFocus = false, Callback = function(value) importInput = value end })
+	ConfigSection:Button({ Title = "Apply Import", Callback = function()
+		if not importInput or importInput == "" then notify("Import", "Paste JSON first.", 2); return end
+		local ok, data = pcall(function() return HttpService:JSONDecode(importInput) end)
+		if ok and type(data) == "table" then applyConfig(data); notify("Import", "Config imported.", 3) else notify("Import", "Invalid JSON.", 3) end
+	end })
+	task.spawn(function()
+		task.wait(1)
+		if CONFIG.autoLoadOnExecute and readfile and isfile and isfile(CONFIG_FILE) then
+			local data = readConfigFile()
+			if data then applyConfig(data); notify("Config", "Auto-loaded.", 3) end
+		end
+	end)
 end
 
 -- ============================================================
--- 3. SERVER CONTROL
+-- TAB: SETTINGS
 -- ============================================================
 do
-    local ServerSection = MischTab:Section({ Title = "Server Control", Side = "Right", Collapsed = false })
-    local infoLabel
+	local SettingsSection = SettingsTab:Section({ Title = "Interface Settings", Side = "Left", Collapsed = false })
+	local themeNames = {}
+	pcall(function() for name, _ in pairs(WindUI:GetThemes()) do table.insert(themeNames, name) end; table.sort(themeNames) end)
+	if #themeNames == 0 then themeNames = {"WindUIPurple"} end
+	SettingsSection:Dropdown({
+		Title = "Theme", Desc = "Pick a UI theme.", Values = themeNames, Value = CONFIG.theme or "WindUIPurple", AllowNone = false,
+		Callback = function(selected) CONFIG.theme = selected; pcall(function() WindUI:SetTheme(selected) end) end,
+	})
+	SettingsSection:Slider({
+		Title = "Window Transparency", Desc = "0 = solid, 1 = transparent.", Value = { Min = 0, Max = 1, Default = CONFIG.windowTransparency or 0.08 },
+		Callback = function(v) CONFIG.windowTransparency = v; pcall(function() if Window and Window.SetBackgroundTransparency then Window:SetBackgroundTransparency(v) end end) end,
+	})
+	SettingsSection:Slider({
+		Title = "UI Scale", Desc = "0.7 - 1.5", Value = { Min = 0.7, Max = 1.5, Default = UI_SCALE_FACTOR },
+		Callback = function(v) CONFIG.uiScale = v; pcall(function() if Window and Window.SetScale then Window:SetScale(v) end end) end,
+	})
+	SettingsSection:Toggle({
+		Title = "Background Image", Value = CONFIG.backgroundImageEnabled ~= false,
+		Callback = function(v)
+			CONFIG.backgroundImageEnabled = v
+			pcall(function()
+				if Window and Window.SetBackgroundImage then
+					if v then
+						local img = (CONFIG.backgroundImageUrl and CONFIG.backgroundImageUrl ~= "") and CONFIG.backgroundImageUrl or BG_MAIN_IMAGE
+						Window:SetBackgroundImage(img)
+					else Window:SetBackgroundImage(nil) end
+				end
+			end)
+		end,
+	})
+	SettingsSection:Input({
+		Title = "Background Image URL", Desc = "Tempel rbxassetid://<ImageID>", Placeholder = "rbxassetid://138265890269057", ClearTextOnFocus = false,
+		Callback = function(value)
+			local v = tostring(value or ""):match("^%s*(.-)%s*$")
+			if v == "" then return end
+			BG_MAIN_IMAGE = v; CONFIG.backgroundImageUrl = v
+			pcall(function() if Window and Window.SetBackgroundImage then Window:SetBackgroundImage(v) end end)
+			notify("Background", "Background diganti.", 2)
+		end,
+	})
+	SettingsSection:Button({ Title = "Apply Background URL", Callback = function()
+		if CONFIG.backgroundImageUrl and CONFIG.backgroundImageUrl ~= "" then
+			BG_MAIN_IMAGE = CONFIG.backgroundImageUrl
+			pcall(function() if Window and Window.SetBackgroundImage then Window:SetBackgroundImage(CONFIG.backgroundImageUrl) end end)
+			notify("Background", "URL diterapkan.", 2)
+		else notify("Background", "Tempel URL dulu.", 2) end
+	end })
+	SettingsSection:Button({ Title = "Reset Window Position", Callback = function()
+		pcall(function() if Window and Window.SetPosition then Window:SetPosition(UDim2.fromOffset(100, 100)) end end)
+		notify("Window", "Position reset.", 2)
+	end })
+	SettingsSection:Button({ Title = "Reload Script", Callback = function()
+		local function reload()
+			pcall(function()
+				if readfile and isfile and isfile("AtomicHub/script.lua") then
+					local src = readfile("AtomicHub/script.lua")
+					local fn = loadstring(src)
+					if fn then fn() else notify("Reload", "Failed to compile.", 3) end
+				else notify("Reload", "script.lua not found.", 4) end
+			end)
+		end
+		if CONFIG.confirmDestroy then
+			confirmDialog("Reload Script", "Reload the script?", {
+				{ Title = "Yes", Variant = "Primary", Callback = reload },
+				{ Title = "Cancel", Variant = "Tertiary", Callback = function() end },
+			})
+		else reload() end
+	end })
 
-    local function doRejoin()
-        if CONFIG.confirmRejoin then
-            confirmDialog("Rejoin Server", "Are you sure you want to rejoin?", {
-                { Title = "Yes", Variant = "Primary", Callback = function()
-                    pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp) end)
-                end },
-                { Title = "Cancel", Variant = "Tertiary", Callback = function() end },
-            })
-        else
-            pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp) end)
-        end
-    end
+	-- Spawn Part Customizable
+	local SpawnCustomSec = SettingsTab:Section({ Title = "Spawn Part Customizable", Side = "Right", Collapsed = false })
+	SpawnCustomSec:Input({ Title = "Spawn Part Name", Placeholder = "AutoFarmSpawn", ClearTextOnFocus = false, Callback = function(v) local s = tostring(v):match("^%s*(.-)%s*$"); if s ~= "" then CONFIG.spawnPartName = s end end })
+	SpawnCustomSec:Slider({ Title = "Part Size X", Value = { Min = 10, Max = 200, Default = 65 }, Callback = function(v) CONFIG.spawnPartSize = Vector3.new(v, CONFIG.spawnPartSize.Y, CONFIG.spawnPartSize.Z) end })
+	SpawnCustomSec:Slider({ Title = "Part Size Y", Value = { Min = 1, Max = 20, Default = 2 }, Callback = function(v) CONFIG.spawnPartSize = Vector3.new(CONFIG.spawnPartSize.X, v, CONFIG.spawnPartSize.Z) end })
+	SpawnCustomSec:Slider({ Title = "Part Size Z", Value = { Min = 10, Max = 200, Default = 65 }, Callback = function(v) CONFIG.spawnPartSize = Vector3.new(CONFIG.spawnPartSize.X, CONFIG.spawnPartSize.Y, v) end })
+	SpawnCustomSec:Colorpicker({ Title = "Spawn Part Color", Value = CONFIG.spawnPartColor, Callback = function(c) CONFIG.spawnPartColor = c end })
+	SpawnCustomSec:Slider({ Title = "Spawn Part Transparency", Value = { Min = 0, Max = 1, Default = 0 }, Callback = function(v) CONFIG.spawnPartTransparency = v end })
+	SpawnCustomSec:Slider({ Title = "Spawn Y Offset (tinggi langit)", Value = { Min = 100, Max = 10000, Default = 5000 }, Callback = function(v) CONFIG.spawnYOffset = v end })
+	SpawnCustomSec:Slider({ Title = "Height Offset (posisi TP)", Value = { Min = 0, Max = 50, Default = 5 }, Callback = function(v) CONFIG.spawnHeightOffset = Vector3.new(0, v, 0) end })
+	SpawnCustomSec:Input({ Title = "Image ID", Placeholder = "rbxassetid://78716225550425", ClearTextOnFocus = false, Callback = function(v) local s = tostring(v):match("^%s*(.-)%s*$"); if s ~= "" then CONFIG.animeImageId = s end end })
+	SpawnCustomSec:Input({ Title = "Image Fallback", Placeholder = "rbxassetid://100895747289951", ClearTextOnFocus = false, Callback = function(v) local s = tostring(v):match("^%s*(.-)%s*$"); if s ~= "" then CONFIG.animeImageFallback = s end end })
+	SpawnCustomSec:Toggle({ Title = "Rotate Spawn Part", Desc = "Animasi rotasi.", Value = CONFIG.spawnRotateEnabled, Callback = function(s) CONFIG.spawnRotateEnabled = s end })
+	SpawnCustomSec:Slider({ Title = "Rotate Speed (deg/s)", Value = { Min = 5, Max = 180, Default = 30 }, Callback = function(v) CONFIG.spawnRotateSpeed = v end })
+	SpawnCustomSec:Button({ Title = "Recreate Spawn Part", Callback = function()
+		local ex = WS:FindFirstChild(CONFIG.spawnPartName)
+		if ex then pcall(function() ex:Destroy() end) end
+		spawnPart, spawnCFrame, spawnY = nil, nil, nil
+		if CONFIG.spawnPartEnabled then
+			pcall(createSpawnPart); task.wait(0.2); pcall(tpToSpawn)
+			notify("Spawn Part", "Recreated.", 2)
+		else notify("Spawn Part", "Aktifkan Spawn Part dulu.", 2) end
+	end })
 
-    local function doServerHop()
-        task.spawn(function()
-            local ok, result = pcall(function()
-                local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100", game.PlaceId)
-                local body = game:HttpGet(url)
-                local data = HttpService:JSONDecode(body)
-                local servers = data and data.data or {}
-                local candidates = {}
-                for _, s in ipairs(servers) do
-                    if s.id and s.playing and s.maxPlayers and s.playing < s.maxPlayers and s.id ~= game.JobId then
-                        table.insert(candidates, s)
-                    end
-                end
-                if #candidates == 0 then return nil end
-                return candidates[1]
-            end)
-            if ok and result then
-                local function go()
-                    notify("Server Hop", "Teleporting to another server...", 3)
-                    pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, result.id, lp) end)
-                end
-                if CONFIG.confirmRejoin then
-                    confirmDialog("Server Hop", "Teleport to another server?", {
-                        { Title = "Yes", Variant = "Primary", Callback = go },
-                        { Title = "Cancel", Variant = "Tertiary", Callback = function() end },
-                    })
-                else
-                    go()
-                end
-            else
-                notify("Server Hop", "No free server found.", 3)
-            end
-        end)
-    end
+	-- Confirm Dialogs
+	local ConfirmSec = SettingsTab:Section({ Title = "Confirm Dialogs", Side = "Left", Collapsed = false })
+	ConfirmSec:Toggle({ Title = "Confirm Before Rejoin", Value = CONFIG.confirmRejoin ~= false, Callback = function(v) CONFIG.confirmRejoin = v end })
+	ConfirmSec:Toggle({ Title = "Confirm Before Destroy", Value = CONFIG.confirmDestroy ~= false, Callback = function(v) CONFIG.confirmDestroy = v end })
 
-    ServerSection:Paragraph({ Title = "Server Info", Desc = "JobId & PlaceId of current server." })
-    infoLabel = ServerSection:Paragraph({
-        Title = "Current Server",
-        Desc = "JobId: " .. tostring(game.JobId) .. "\nPlaceId: " .. tostring(game.PlaceId),
-    })
-
-    ServerSection:Button({ Title = "Rejoin Server", Callback = doRejoin })
-    ServerSection:Button({ Title = "Server Hop", Callback = doServerHop })
-    ServerSection:Button({
-        Title = "Copy JobId",
-        Callback = function()
-            local ok = pcall(function()
-                if setclipboard then setclipboard(game.JobId) elseif toclipboard then toclipboard(game.JobId) end
-            end)
-            notify("Copied", ok and "JobId copied to clipboard." or "Failed to copy JobId.", 2)
-        end,
-    })
-    ServerSection:Button({
-        Title = "Copy PlaceId",
-        Callback = function()
-            local ok = pcall(function()
-                if setclipboard then setclipboard(tostring(game.PlaceId)) elseif toclipboard then toclipboard(tostring(game.PlaceId)) end
-            end)
-            notify("Copied", ok and "PlaceId copied to clipboard." or "Failed to copy PlaceId.", 2)
-        end,
-    })
-    ServerSection:Button({
-        Title = "Refresh Info",
-        Callback = function()
-            if infoLabel and infoLabel.SetDesc then
-                pcall(function()
-                    infoLabel:SetDesc("JobId: " .. tostring(game.JobId) .. "\nPlaceId: " .. tostring(game.PlaceId))
-                end)
-            end
-        end,
-    })
-end
-
--- ============================================================
--- 4. TELEPORT TO PLAYER
--- ============================================================
-do
-    local TpSection = MischTab:Section({ Title = "Teleport to Player", Side = "Right", Collapsed = false })
-    local selectedName = nil
-    local followEnabled = false
-
-    local function refreshPlayerDropdown()
-        local names = {}
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= lp then
-                table.insert(names, plr.Name)
-            end
-        end
-        return names
-    end
-
-    TpSection:Dropdown({
-        Title = "Select Player",
-        Values = refreshPlayerDropdown(),
-        Value = nil,
-        AllowNone = true,
-        Callback = function(v)
-            selectedName = v
-        end,
-    })
-
-    TpSection:Button({
-        Title = "Refresh Player List",
-        Callback = function()
-            local names = refreshPlayerDropdown()
-            notify("Player List", #names .. " players available.", 2)
-        end,
-    })
-
-    TpSection:Button({
-        Title = "TP to Player",
-        Callback = function()
-            if not selectedName or selectedName == "" then
-                notify("TP Player", "Select a player first.", 2)
-                return
-            end
-            local target = Players:FindFirstChild(selectedName)
-            if not target or not target.Character then
-                notify("TP Player", "Target not found / no character.", 2)
-                return
-            end
-            local myChar = lp.Character
-            local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
-            local theirHrp = target.Character:FindFirstChild("HumanoidRootPart")
-            if myHrp and theirHrp then
-                pcall(function()
-                    myHrp.CFrame = theirHrp.CFrame + Vector3.new(0, 3, 0)
-                end)
-                notify("TP Player", "Teleported to " .. selectedName, 2)
-            end
-        end,
-    })
-
-    TpSection:Toggle({
-        Title = "Follow Player",
-        Desc = "Lock your HRP to target HRP every frame.",
-        Value = false,
-        Callback = function(v)
-            followEnabled = v
-            followTarget = v and selectedName or nil
-            if followConn then pcall(function() followConn:Disconnect() end) followConn = nil end
-            if v then
-                followConn = RunService.Heartbeat:Connect(function()
-                    if not followEnabled then return end
-                    local target = followTarget and Players:FindFirstChild(followTarget)
-                    local theirChar = target and target.Character
-                    local theirHrp = theirChar and theirChar:FindFirstChild("HumanoidRootPart")
-                    local myChar = lp.Character
-                    local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
-                    if theirHrp and myHrp then
-                        pcall(function()
-                            myHrp.CFrame = theirHrp.CFrame + Vector3.new(0, 3, 0)
-                        end)
-                    end
-                end)
-            end
-        end,
-    })
-end
-
--- ============================================================
--- 5. KEYBIND MANAGER
--- ============================================================
-do
-    local KeySection = MischTab:Section({ Title = "Keybind Manager", Side = "Left", Collapsed = false })
-
-    local function applyKeybind(action, keyName)
-        KEYBINDS[action] = keyName
-        if keybindConns[action] then
-            pcall(function() keybindConns[action]:Disconnect() end)
-            keybindConns[action] = nil
-        end
-        local keyCode = Enum.KeyCode[keyName]
-        if not keyCode then return end
-        keybindConns[action] = UserInputService.InputBegan:Connect(function(input, gpe)
-            if gpe then return end
-            if input.KeyCode ~= keyCode then return end
-            if action == "antiBot" then
-                CONFIG.antiBotEnabled = not CONFIG.antiBotEnabled
-                notify("Anti Nextbot", CONFIG.antiBotEnabled and "ON" or "OFF", 2)
-            elseif action == "autoFarm" then
-                CONFIG.farmEnabled = not CONFIG.farmEnabled
-                notify("Auto Farm", CONFIG.farmEnabled and "ON" or "OFF", 2)
-            elseif action == "spawnPart" then
-                CONFIG.spawnPartEnabled = not CONFIG.spawnPartEnabled
-                if CONFIG.spawnPartEnabled then
-                    pcall(function() createSpawnPart() end)
-                    task.wait(0.2)
-                    pcall(function() tpToSpawn() end)
-                end
-                notify("Spawn Part", CONFIG.spawnPartEnabled and "ON" or "OFF", 2)
-            elseif action == "timerHud" then
-                if setTimerForce then
-                    local newState = not (CONFIG.timerHudState == true)
-                    CONFIG.timerHudState = newState
-                    setTimerForce(newState)
-                    notify("Timer HUD", newState and "ON" or "OFF", 2)
-                end
-            elseif action == "holdJumpBtn" then
-                CONFIG.holdJumpButtonEnabled = not CONFIG.holdJumpButtonEnabled
-                notify("Hold Jump Button", CONFIG.holdJumpButtonEnabled and "ON" or "OFF", 2)
-            elseif action == "espPlayer" then
-                CONFIG.playerEspEnabled = not CONFIG.playerEspEnabled
-                pcall(function() updateAllPlayerEsp() end)
-                notify("ESP Player", CONFIG.playerEspEnabled and "ON" or "OFF", 2)
-            end
-        end)
-    end
-
-    local function makeKeybindInput(title, action, defaultKey)
-        KeySection:Input({
-            Title = title,
-            Placeholder = "Example: F1 / G / H",
-            ClearTextOnFocus = false,
-            Callback = function(value)
-                local keyName = tostring(value or ""):upper():gsub("%s", "")
-                if keyName == "" then return end
-                if not Enum.KeyCode[keyName] then
-                    notify("Keybind", "Invalid key: " .. keyName, 2)
-                    return
-                end
-                applyKeybind(action, keyName)
-                notify("Keybind", title .. " → " .. keyName, 2)
-            end,
-        })
-        applyKeybind(action, defaultKey)
-    end
-
-    makeKeybindInput("Anti Nextbot Key", "antiBot", KEYBINDS.antiBot)
-    makeKeybindInput("Auto Farm Key", "autoFarm", KEYBINDS.autoFarm)
-    makeKeybindInput("Spawn Part Key", "spawnPart", KEYBINDS.spawnPart)
-    makeKeybindInput("Timer HUD Key", "timerHud", KEYBINDS.timerHud)
-    makeKeybindInput("Hold Jump Button Key", "holdJumpBtn", KEYBINDS.holdJumpBtn)
-    makeKeybindInput("ESP Player Key", "espPlayer", KEYBINDS.espPlayer)
-end
-
--- 6. ROUND HUD
-do
-    local RoundSection = MischTab:Section({ Title = "Round HUD", Side = "Right", Collapsed = false })
-    local roundHudState = { enabled = false }
-    local rGui, uiRoundP, uiRoundA, uiRoundB, uiRoundC = nil, nil, nil, nil, nil
-    local frames, fpsAvg, hudAcc = 0, 1/60, 0
-    local dAlive, dDowned, dBots = 0, 0, 0
-
-    local function ensureRoundGui()
-        if rGui and rGui.Parent then return end
-        if rGui then pcall(function() rGui:Destroy() end) end
-
-        rGui = Instance.new("ScreenGui")
-        rGui.Name = "AtomicRoundHUD_Gui"
-        rGui.ResetOnSpawn = false
-        rGui.DisplayOrder = 999998
-        rGui.IgnoreGuiInset = true
-        local okp = pcall(function() rGui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
-        if not okp or not rGui.Parent then rGui.Parent = lp:WaitForChild("PlayerGui") end
-
-        uiRoundP = Instance.new("Frame")
-        uiRoundP.Name = "RoundPanel"
-        uiRoundP.Position = UDim2.new(0, 12, 0, 12)
-        uiRoundP.Size = UDim2.new(0, 220, 0, 78)
-        uiRoundP.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-        uiRoundP.BackgroundTransparency = 0.35
-        uiRoundP.BorderSizePixel = 0
-        uiRoundP.Visible = false
-        uiRoundP.Parent = rGui
-        Instance.new("UICorner", uiRoundP).CornerRadius = UDim.new(0, 8)
-        local stroke = Instance.new("UIStroke", uiRoundP)
-        stroke.Color = Color3.fromRGB(255, 255, 255)
-        stroke.Thickness = 1.2
-        stroke.Transparency = 0.5
-
-        local function mkLbl(y)
-            local l = Instance.new("TextLabel")
-            l.BackgroundTransparency = 1
-            l.Position = UDim2.new(0, 10, 0, y)
-            l.Size = UDim2.new(1, -20, 0, 20)
-            l.TextColor3 = Color3.fromRGB(255, 255, 255)
-            l.TextSize = 14
-            l.Font = Enum.Font.GothamBold
-            l.TextXAlignment = Enum.TextXAlignment.Left
-            l.Parent = uiRoundP
-            return l
-        end
-        uiRoundA = mkLbl(6)
-        uiRoundB = mkLbl(28)
-        uiRoundC = mkLbl(50)
-    end
-
-    local function refreshRoundData()
-        local alive, downed, bots = 0, 0, 0
-        local pf = WS:FindFirstChild("Players")
-        if pf then
-            for _, m in ipairs(pf:GetChildren()) do
-                if m:GetAttribute("Team") == "Nextbot" then
-                    bots = bots + 1
-                else
-                    local st = m:GetAttribute("State")
-                    if st == "Downed" or st == "Dead" then downed = downed + 1 else alive = alive + 1 end
-                end
-            end
-        end
-        dAlive, dDowned, dBots = alive, downed, bots
-    end
-
-    RunService.RenderStepped:Connect(function(dt)
-        frames = frames + 1
-        fpsAvg = fpsAvg * 0.9 + dt * 0.1
-
-        if not roundHudState.enabled then
-            if rGui then pcall(function() rGui:Destroy() end) rGui = nil end
-            return
-        end
-
-        ensureRoundGui()
-        hudAcc = hudAcc + dt
-        if hudAcc >= 0.2 then
-            hudAcc = 0
-            pcall(refreshRoundData)
-        end
-
-        if uiRoundP then
-            uiRoundP.Visible = roundHudState.enabled
-            if roundHudState.enabled then
-                uiRoundA.Text = string.format("ALIVE %d  DOWNED %d", dAlive, dDowned)
-                uiRoundB.Text = string.format("NEXTBOTS %d", dBots)
-                local ping = 0
-                pcall(function()
-                    ping = math.floor(game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue())
-                end)
-                uiRoundC.Text = string.format("PING %dms  FPS %d", ping, math.floor(1 / math.max(fpsAvg, 0.001)))
-            end
-        end
-    end)
-
-    RoundSection:Toggle({
-        Title = "Show Round HUD",
-        Desc = "Show Alive, Downed, Nextbots, Ping, FPS on screen.",
-        Value = false,
-        Callback = function(state)
-            roundHudState.enabled = state == true
-            ensureRoundGui()
-            if uiRoundP then uiRoundP.Visible = roundHudState.enabled end
-        end
-    })
-end
-
--- ============================================================
--- 7. TAB: CONFIG
--- ============================================================
-do
-    local ConfigSection = ConfigTab:Section({ Title = "Config Management", Side = "Left", Collapsed = false })
-
-    local function applyConfig(newCfg)
-        if not newCfg then return end
-        for k, v in pairs(newCfg) do
-            if CONFIG[k] ~= nil then
-                if k == "animeFaces" or k == "jumpArea" or k == "tpOffset" or k == "spawnPartSize" or k == "spawnPartColor" or k == "spawnHeightOffset" or k == "nextbotEspColor" or k == "nextbotEspDistColor" or k == "safeZoneEspColor" or k == "espAliveColor" or k == "espDownedColor" or k == "tracerColor" or k == "boxColor" then
-                    if typeof(v) == "Color3" or typeof(v) == "Vector3" then
-                        CONFIG[k] = v
-                    end
-                else
-                    CONFIG[k] = v
-                end
-                local ui = UI_MAP[k]
-                if ui and ui.Set then
-                    pcall(function() ui:Set(v) end)
-                end
-            end
-        end
-        pcall(function()
-            local char = lp.Character
-            local h = char and char:FindFirstChildOfClass("Humanoid")
-            if h then
-                if CONFIG.jumpPowerEnabled then
-                    h.UseJumpPower = true
-                    h.JumpPower = CONFIG.jumpPowerValue
-                end
-                h.WalkSpeed = CONFIG.valueSpeed
-            end
-        end)
-        if setTimerForce then
-            pcall(function() setTimerForce(CONFIG.timerHudState == true) end)
-        end
-        if CONFIG.fullbrightEnabled then pcall(function() applyFullbright() end) end
-        if CONFIG.nightSkyEnabled then pcall(function() applyNightSky() end) end
-        if CONFIG.noFogEnabled then pcall(function() applyNoFog() end) end
-        if CONFIG.noParticlesEnabled then pcall(function() hideAllParticles() end) else pcall(function() restoreAllParticles() end) end
-        if CONFIG.noTextureEnabled then pcall(function() applyNoTexture() end) else pcall(function() restoreTextures() end) end
-        if CONFIG.fpsBoosterEnabled then pcall(function() applyFpsBooster() end) else pcall(function() restoreFpsBooster() end) end
-        if CONFIG.backgroundImageEnabled then
-            local img = (CONFIG.backgroundImageUrl and CONFIG.backgroundImageUrl ~= "") and CONFIG.backgroundImageUrl or BG_MAIN_IMAGE
-            pcall(function()
-                if Window and Window.SetBackgroundImage then
-                    Window:SetBackgroundImage(img)
-                end
-            end)
-        else
-            pcall(function()
-                if Window and Window.SetBackgroundImage then
-                    Window:SetBackgroundImage(nil)
-                end
-            end)
-        end
-    end
-
-    local PROFILES = {
-        Default = {},
-        Farm = {
-            farmEnabled = true,
-            antiBotEnabled = true,
-            spawnPartEnabled = true,
-            playerEspEnabled = true,
-            nextbotEspEnabled = true,
-            timerHudState = true,
-            fullbrightEnabled = true,
-            noFogEnabled = true,
-        },
-        ["Anti Nextbot"] = {
-            antiBotEnabled = true,
-            nextbotEspEnabled = true,
-            nextbotWarnNotifyEnabled = true,
-            safeZoneEspEnabled = true,
-            spawnPartEnabled = true,
-            timerHudState = true,
-        },
-        Visual = {
-            playerEspEnabled = true,
-            nextbotEspEnabled = true,
-            tracerEspEnabled = true,
-            boxEspEnabled = true,
-            distanceEspEnabled = true,
-            safeZoneEspEnabled = true,
-        },
-        ["Max Perf"] = {
-            fpsBoosterEnabled = true,
-            noTextureEnabled = true,
-            noParticlesEnabled = true,
-            fullbrightEnabled = true,
-            noFogEnabled = true,
-            playerEspEnabled = false,
-            nextbotEspEnabled = false,
-        },
-    }
-
-    ConfigSection:Button({
-        Title = "Save Config",
-        Callback = function()
-            if not (writefile and HttpService) then
-                notify("Config", "Executor tidak mendukung writefile/readfile.", 3)
-                return
-            end
-            if writeConfigFile() then
-                notify("Config", "Saved to " .. CONFIG_FILE, 3)
-            else
-                notify("Config", "Failed to save config.", 3)
-            end
-        end,
-    })
-
-    ConfigSection:Button({
-        Title = "Load Config",
-        Callback = function()
-            if not (readfile and isfile) then
-                notify("Config", "Executor tidak mendukung readfile/isfile.", 3)
-                return
-            end
-            if not isfile(CONFIG_FILE) then
-                notify("Config", "config.json not found.", 3)
-                return
-            end
-            local data = readConfigFile()
-            if data then
-                applyConfig(data)
-                notify("Config", "Loaded from " .. CONFIG_FILE, 3)
-            else
-                notify("Config", "Failed to load config.", 3)
-            end
-        end,
-    })
-
-    ConfigSection:Button({
-        Title = "Reset Config",
-        Callback = function()
-            local function doReset()
-                for k, v in pairs(DEFAULT_CONFIG) do
-                    CONFIG[k] = v
-                end
-                applyConfig(DEFAULT_CONFIG)
-                notify("Config", "Reset to defaults.", 3)
-            end
-            if CONFIG.confirmDestroy then
-                confirmDialog("Reset Config", "Reset all config to default?", {
-                    { Title = "Yes", Variant = "Primary", Callback = doReset },
-                    { Title = "Cancel", Variant = "Tertiary", Callback = function() end },
-                })
-            else
-                doReset()
-            end
-        end,
-    })
-
-    ConfigSection:Dropdown({
-        Title = "Config Profile",
-        Values = {"Default", "Farm", "Anti Nextbot", "Visual", "Max Perf"},
-        Value = "Default",
-        AllowNone = false,
-        Callback = function(selected)
-            if PROFILES[selected] then
-                local merged = {}
-                for k, v in pairs(DEFAULT_CONFIG) do merged[k] = v end
-                for k, v in pairs(PROFILES[selected]) do merged[k] = v end
-                applyConfig(merged)
-                notify("Profile", "Applied profile: " .. selected, 3)
-            end
-        end,
-    })
-
-    local autoSave = false
-    ConfigSection:Toggle({
-        Title = "Auto Save",
-        Desc = "Save config every 10 seconds.",
-        Value = false,
-        Callback = function(v)
-            autoSave = v
-        end,
-    })
-    task.spawn(function()
-        while true do
-            task.wait(10)
-            if autoSave then pcall(writeConfigFile) end
-        end
-    end)
-
-    ConfigSection:Toggle({
-        Title = "Auto Load On Execute",
-        Desc = "Automatically load config.json when script starts.",
-        Value = false,
-        Callback = function(v)
-            CONFIG.autoLoadOnExecute = v
-        end,
-    })
-
-    ConfigSection:Button({
-        Title = "Export Config (Copy JSON)",
-        Callback = function()
-            local ok = pcall(function()
-                local data = {}
-                for k, v in pairs(CONFIG) do
-                    if type(v) == "number" or type(v) == "string" or type(v) == "boolean" then
-                        data[k] = v
-                    end
-                end
-                local json = HttpService:JSONEncode(data)
-                if setclipboard then setclipboard(json) elseif toclipboard then toclipboard(json) end
-            end)
-            notify("Export", ok and "Config JSON copied to clipboard." or "Failed to export.", 3)
-        end,
-    })
-
-    local importInput
-    importInput = ConfigSection:Input({
-        Title = "Import Config (Paste JSON)",
-        Placeholder = "Paste JSON here...",
-        ClearTextOnFocus = false,
-        Callback = function(value)
-            importInput = value
-        end,
-    })
-
-    ConfigSection:Button({
-        Title = "Apply Import",
-        Callback = function()
-            if not importInput or importInput == "" then
-                notify("Import", "Paste JSON first.", 2)
-                return
-            end
-            local ok, data = pcall(function() return HttpService:JSONDecode(importInput) end)
-            if ok and type(data) == "table" then
-                applyConfig(data)
-                notify("Import", "Config imported.", 3)
-            else
-                notify("Import", "Invalid JSON.", 3)
-            end
-        end,
-    })
-
-    task.spawn(function()
-        task.wait(1)
-        if CONFIG.autoLoadOnExecute then
-            if readfile and isfile and isfile(CONFIG_FILE) then
-                local data = readConfigFile()
-                if data then
-                    applyConfig(data)
-                    notify("Config", "Auto-loaded from " .. CONFIG_FILE, 3)
-                end
-            end
-        end
-    end)
-end
-
--- ============================================================
--- 8. TAB: SETTINGS
--- ============================================================
-do
-    local SettingsSection = SettingsTab:Section({ Title = "Interface Settings", Side = "Left", Collapsed = false })
-
-    local themeNames = {}
-    pcall(function()
-        for name, _ in pairs(WindUI:GetThemes()) do
-            table.insert(themeNames, name)
-        end
-        table.sort(themeNames)
-    end)
-    if #themeNames == 0 then
-        themeNames = {"WindUIPurple"}
-    end
-    SettingsSection:Dropdown({
-        Title = "Theme",
-        Desc = "Pick a UI theme.",
-        Values = themeNames,
-        Value = CONFIG.theme or "WindUIPurple",
-        AllowNone = false,
-        Callback = function(selected)
-            CONFIG.theme = selected
-            pcall(function() WindUI:SetTheme(selected) end)
-        end,
-    })
-
-    local transparencySlider = SettingsSection:Slider({
-        Title = "Window Transparency",
-        Desc = "0 = solid, 1 = transparent.",
-        Value = { Min = 0, Max = 1, Default = CONFIG.windowTransparency or 0.08 },
-        Callback = function(v)
-            CONFIG.windowTransparency = v
-            pcall(function()
-                if Window and Window.SetBackgroundTransparency then
-                    Window:SetBackgroundTransparency(v)
-                end
-            end)
-        end,
-    })
-    UI_MAP.windowTransparency = transparencySlider
-
-    local scaleSlider = SettingsSection:Slider({
-        Title = "UI Scale",
-        Desc = "Scale the window (0.7 - 1.3).",
-        Value = { Min = 0.7, Max = 1.3, Default = 1.0 },
-        Callback = function(v)
-            CONFIG.uiScale = v
-            pcall(function()
-                if Window and Window.SetScale then
-                    Window:SetScale(v)
-                end
-            end)
-        end,
-    })
-    UI_MAP.uiScale = scaleSlider
-
-    local bgToggle = SettingsSection:Toggle({
-        Title = "Background Image",
-        Desc = "Show Roblox Asset background image on Window.",
-        Value = CONFIG.backgroundImageEnabled ~= false,
-        Callback = function(v)
-            CONFIG.backgroundImageEnabled = v
-            pcall(function()
-                if Window and Window.SetBackgroundImage then
-                    if v then
-                        local img = (CONFIG.backgroundImageUrl and CONFIG.backgroundImageUrl ~= "") and CONFIG.backgroundImageUrl or BG_MAIN_IMAGE
-                        Window:SetBackgroundImage(img)
-                    else
-                        Window:SetBackgroundImage(nil)
-                    end
-                end
-            end)
-        end,
-    })
-    UI_MAP.backgroundImageEnabled = bgToggle
-
-    SettingsSection:Input({
-        Title = "Background Image URL",
-        Desc = "Tempel rbxassetid://<ImageID> atau https://...",
-        Placeholder = "rbxassetid://138265890269057",
-        ClearTextOnFocus = false,
-        Callback = function(value)
-            local v = tostring(value or ""):match("^%s*(.-)%s*$")
-            if v == "" then return end
-            BG_MAIN_IMAGE = v
-            CONFIG.backgroundImageUrl = v
-            pcall(function()
-                if Window and Window.SetBackgroundImage then
-                    Window:SetBackgroundImage(v)
-                end
-            end)
-            notify("Background", "Background image diganti.", 2)
-        end,
-    })
-
-    SettingsSection:Button({
-        Title = "Apply Background URL",
-        Callback = function()
-            if CONFIG.backgroundImageUrl and CONFIG.backgroundImageUrl ~= "" then
-                BG_MAIN_IMAGE = CONFIG.backgroundImageUrl
-                pcall(function()
-                    if Window and Window.SetBackgroundImage then
-                        Window:SetBackgroundImage(CONFIG.backgroundImageUrl)
-                    end
-                end)
-                notify("Background", "URL diterapkan.", 2)
-            else
-                notify("Background", "Tempel URL dulu di input.", 2)
-            end
-        end,
-    })
-
-    SettingsSection:Button({
-        Title = "Reset Window Position",
-        Callback = function()
-            pcall(function()
-                if Window and Window.SetPosition then
-                    Window:SetPosition(UDim2.fromOffset(100, 100))
-                end
-            end)
-            notify("Window", "Position reset.", 2)
-        end,
-    })
-
-    SettingsSection:Button({
-        Title = "Reload Script",
-        Callback = function()
-            if CONFIG.confirmDestroy then
-                confirmDialog("Reload Script", "Reload the script?", {
-                    { Title = "Yes", Variant = "Primary", Callback = function()
-                        pcall(function()
-                            if readfile and isfile and isfile("AtomicHub/script.lua") then
-                                local src = readfile("AtomicHub/script.lua")
-                                local fn = loadstring(src)
-                                if fn then fn() else notify("Reload", "Failed to compile.", 3) end
-                            else
-                                notify("Reload", "script.lua not found. Please re-paste manually.", 4)
-                            end
-                        end)
-                    end },
-                    { Title = "Cancel", Variant = "Tertiary", Callback = function() end },
-                })
-            else
-                pcall(function()
-                    if readfile and isfile and isfile("AtomicHub/script.lua") then
-                        local src = readfile("AtomicHub/script.lua")
-                        local fn = loadstring(src)
-                        if fn then fn() end
-                    else
-                        notify("Reload", "script.lua not found.", 4)
-                    end
-                end)
-            end
-        end,
-    })
-
-    local confirmRejoin = SettingsSection:Toggle({
-        Title = "Confirm Before Rejoin",
-        Desc = "Ask before Rejoin / Server Hop.",
-        Value = CONFIG.confirmRejoin ~= false,
-        Callback = function(v)
-            CONFIG.confirmRejoin = v
-        end,
-    })
-    UI_MAP.confirmRejoin = confirmRejoin
-
-    local confirmDestroy = SettingsSection:Toggle({
-        Title = "Confirm Before Destroy",
-        Desc = "Ask before Reset Config / Stop All.",
-        Value = CONFIG.confirmDestroy ~= false,
-        Callback = function(v)
-            CONFIG.confirmDestroy = v
-        end,
-    })
-    UI_MAP.confirmDestroy = confirmDestroy
-
-    local autoRejoin = SettingsSection:Toggle({
-        Title = "Auto Rejoin On Kick",
-        Desc = "Auto rejoin if character dies / kicked.",
-        Value = CONFIG.autoRejoinOnKick == true,
-        Callback = function(v)
-            CONFIG.autoRejoinOnKick = v
-        end,
-    })
-    UI_MAP.autoRejoinOnKick = autoRejoin
-
-    task.spawn(function()
-        while true do
-            task.wait(5)
-            if CONFIG.autoRejoinOnKick and lp.Parent == Players then
-                if not lp.Character or not lp.Character.Parent then
-                    pcall(function()
-                        TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp)
-                    end)
-                    break
-                end
-            end
-        end
-    end)
+	-- System
+	local SysSec = SettingsTab:Section({ Title = "System", Side = "Left", Collapsed = false })
+	SysSec:Toggle({ Title = "Auto Rejoin On Kick", Desc = "Auto rejoin if character dies / kicked.", Value = CONFIG.autoRejoinOnKick == true, Callback = function(v) CONFIG.autoRejoinOnKick = v end })
+	task.spawn(function()
+		while true do
+			task.wait(5)
+			if CONFIG.autoRejoinOnKick and lp.Parent == Players then
+				if not lp.Character or not lp.Character.Parent then
+					pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp) end)
+					break
+				end
+			end
+		end
+	end)
 end
 
 -- ================= WATCHDOG =================
@@ -3435,10 +3389,8 @@ safeLoop(function()
 		if not spawnPart or not spawnPart.Parent then pcall(createSpawnPart) end
 	end
 	if not lp.Character then
-		pcall(applyNightSky)
-		pcall(applyFullbright)
-		pcall(applyNoFog)
+		pcall(applyNightSky); pcall(applyFullbright); pcall(applyNoFog)
 	end
 end, 5)
 
-print("[Atomic Hub + Evade v18.0] Loaded! Background rbxassetid://138265890269057, Theme WindUIPurple + Title gradient, Config tab, Settings tab, WindUI Hybrid, Anti Nextbot v2, Nextbot ESP v2, SafeZones ESP, Server Control, TP to Player, Keybind Manager, Low Quality (Heartbeat lock), Timer HUD v11. Spawn Part Decal: rbxassetid://78716225550425 (fallback 100895747289951).")
+print("[Atomic Hub + Evade v20.0] Loaded! Spawn Part Y=5000, Auto Revive TP to Downed (radius 6000), Custom Body Parts (Headless + Korblox), Game Timer HUD (ROUND_TIMER_EXACT), UI Scale adaptive " .. UI_SCALE_FACTOR .. ", Background rbxassetid://138265890269057.")
