@@ -1,23 +1,20 @@
 -- ============================================================
--- ATOMIC HUB + EVADE ALL-IN-ONE v17.8
+-- ATOMIC HUB + EVADE ALL-IN-ONE v18.0
 -- + Tracer ESP, Box ESP, Distance ESP, Jump Power
 -- + Nextbot ESP (Nextbot! ⚠️ + "Name" [123m])
 -- + Notify Warning Nextbot approaching (radius 40)
 -- + SafeZones ESP
--- + Tab Main / Visual / Low Quality / Movement / Misc
--- + Tab Config: Save/Load/Reset, Profile, AutoSave, AutoLoad, Export, Import
--- + Tab Settings: Theme, Transparency, Scale, Background Image, Reset Window Pos,
---                 Reload Script, Confirm Rejoin/Destroy, Auto Rejoin on Kick
+-- + Tab Main / Visual / Low Quality / Movement / Misc / Config / Settings
 -- + Theme default: WindUIPurple + Title gradient ungu
 -- + Fullbright/NightSky/NoFog locked via Heartbeat
 -- + NO Noclip, NO Infinite Jump
 -- + Hold Jump Button (Landed + landedDelay 0.005s)
 -- + Movement Speed slider (1-50), CFrame Speed Boost, First Person Cam Fix
 -- + WindUI loader: Hybrid (retry + cache)
--- + Background: rbxassetid://86128320967519
+-- + Background: rbxassetid://138265890269057
 -- + Open button: rbxassetid://113214063405304
 -- + Spawn Part Decal: rbxassetid://78716225550425 (fallback 100895747289951)
--- + Anti Nextbot: SafeZones -> BasePart "SafeZone" -> farthest Map BasePart / Spawn Part, wait 0.5s
+-- + Anti Nextbot: SafeZones -> BasePart "SafeZone" -> farthest Map BasePart / Spawn Part
 -- + Timer HUD v11 (ServerStateRegistryService + Remote Time, NO fallback)
 -- ============================================================
 
@@ -98,22 +95,20 @@ if not lp then
 end
 local WS = Workspace
 
--- ================= BACKGROUND (Roblox Asset Image ID) =================
-local BG_MAIN_IMAGE = "rbxassetid://86128320967519"     -- Image Asset
-local BG_OPEN_IMAGE = "rbxassetid://113214063405304"    -- Image Asset
+-- ================= BACKGROUND =================
+local BG_MAIN_IMAGE = "rbxassetid://138265890269057"
+local BG_OPEN_IMAGE = "rbxassetid://113214063405304"
 
 -- ================= CONFIG =================
 local DEFAULT_CONFIG = {
-	spawnPartEnabled = false,
+	-- Farm
 	farmEnabled = false,
-	antiBotEnabled = false,
-	selfReviveEnabled = false,
-	antiAfkEnabled = false,
-	autoReviveEnabled = false,
-
 	farmInterval = 0.3,
 	tpOffset = Vector3.new(0, 1, 0),
 	pickupWait = 0.7,
+
+	-- Spawn Part
+	spawnPartEnabled = false,
 	spawnWait = 0.5,
 	spawnPartName = "AutoFarmSpawn",
 	spawnPartSize = Vector3.new(65, 2, 65),
@@ -121,13 +116,14 @@ local DEFAULT_CONFIG = {
 	spawnPartTransparency = 0,
 	spawnHeightOffset = Vector3.new(0, 5, 0),
 	spawnYOffset = 1000,
-
 	fallThreshold = 150,
 	spawnSafeRadius = 300,
 	animeImageId = "rbxassetid://78716225550425",
 	animeImageFallback = "rbxassetid://100895747289951",
 	animeFaces = { Enum.NormalId.Top, Enum.NormalId.Bottom },
 
+	-- Anti Nextbot
+	antiBotEnabled = false,
 	nextbotDetectRadius = 30,
 	nextbotWaitAfterEscape = 0.5,
 	nextbotWarnRadius = 40,
@@ -136,29 +132,28 @@ local DEFAULT_CONFIG = {
 	nextbotEspDistColor = Color3.fromRGB(255, 255, 255),
 	nextbotWarnNotifyEnabled = true,
 
+	-- SafeZones ESP
 	safeZoneEspEnabled = false,
 	safeZoneEspColor = Color3.fromRGB(0, 255, 120),
 
-	antiAfkInterval = 60,
-	antiAfkTapPos = Vector2.new(0.5, 0.02),
-	antiAfkJumpEnabled = true,
-
+	-- Revive
+	selfReviveEnabled = false,
+	autoReviveEnabled = false,
 	reviveCheckInterval = 0.25,
 	reviveCooldown = 1.0,
 	clickCooldown = 2.3,
 	reviveTimeValue = 2.2,
 
+	-- Anti AFK
+	antiAfkEnabled = false,
+	antiAfkInterval = 60,
+	antiAfkTapPos = Vector2.new(0.5, 0.02),
+	antiAfkJumpEnabled = true,
+
+	-- Player ESP
 	playerEspEnabled = true,
 	espAliveColor = Color3.fromRGB(0, 255, 0),
 	espDownedColor = Color3.fromRGB(255, 255, 0),
-	fullbrightEnabled = true,
-	nightSkyEnabled = true,
-	noFogEnabled = true,
-	noParticlesEnabled = false,
-
-	fpsBoosterEnabled = false,
-	noTextureEnabled = false,
-
 	tracerEspEnabled = false,
 	tracerColor = Color3.fromRGB(255, 255, 255),
 	tracerThickness = 1,
@@ -168,6 +163,17 @@ local DEFAULT_CONFIG = {
 	boxThickness = 1,
 	distanceEspEnabled = false,
 
+	-- Lighting
+	fullbrightEnabled = true,
+	nightSkyEnabled = true,
+	noFogEnabled = true,
+	noParticlesEnabled = false,
+
+	-- Performance
+	fpsBoosterEnabled = false,
+	noTextureEnabled = false,
+
+	-- Movement
 	infSlideEnabled = true,
 	infSlideBoost = 6.5,
 	holdJumpEnabled = true,
@@ -175,16 +181,16 @@ local DEFAULT_CONFIG = {
 	minJumpInterval = 0.08,
 	landedDelay = 0.005,
 	jumpArea = { xMin = 0.88, xMax = 0.98, yMin = 0.63, yMax = 0.80 },
-
 	jumpPowerEnabled = false,
 	jumpPowerValue = 50,
-
 	valueSpeed = 16,
 	cFrameSpeedBoostEnabled = false,
 	firstPersonCamFixEnabled = true,
 
+	-- Timer HUD
 	timerHudState = false,
 
+	-- Interface
 	theme = "WindUIPurple",
 	windowTransparency = 0.08,
 	uiScale = 1.0,
@@ -250,10 +256,10 @@ local followConn = nil
 local UI_MAP = {}
 local Window = nil
 
--- Config I/O
 local CONFIG_FOLDER = "AtomicHub"
 local CONFIG_FILE = "AtomicHub/config.json"
 
+-- ================= CONFIG IO =================
 local function ensureFolder()
 	if makefolder and isfolder then
 		if not isfolder(CONFIG_FOLDER) then pcall(function() makefolder(CONFIG_FOLDER) end) end
@@ -352,7 +358,7 @@ pcall(function()
 	end
 end)
 
--- ================= WINDUI V2 WINDOW =================
+-- ================= WINDOW =================
 Window = WindUI:CreateWindow({
 	Title = "Atomic Hub",
 	Icon = "crown",
@@ -393,7 +399,7 @@ pcall(function()
 	end
 end)
 
--- ================= TITLE COLORING (Atomic Hub) =================
+-- ================= TITLE COLORING =================
 task.spawn(function()
 	task.wait(0.5)
 	local pg = lp:FindFirstChild("PlayerGui")
@@ -444,291 +450,315 @@ local applyFpsBooster, restoreFpsBooster
 local setTimerForce
 
 -- ================= TAB: MAIN =================
-local t
-t = MainTab:Toggle({
-	Title = "Auto Farm Tickets",
-	Desc = "TP to ticket & pickup automatically",
-	Value = CONFIG.farmEnabled,
-	Callback = function(s) CONFIG.farmEnabled = s end
-})
-UI_MAP.farmEnabled = t
+do
+	local FarmSec = MainTab:Section({ Title = "Auto Farm", Side = "Left", Collapsed = false })
+	local t = FarmSec:Toggle({
+		Title = "Auto Farm Tickets",
+		Desc = "TP to ticket & pickup automatically",
+		Value = CONFIG.farmEnabled,
+		Callback = function(s) CONFIG.farmEnabled = s end
+	})
+	UI_MAP.farmEnabled = t
+	t = FarmSec:Slider({
+		Title = "Pickup Wait (seconds)",
+		Desc = "Delay after TP to ticket",
+		Value = { Min = 0.2, Max = 2.0, Default = 0.7 },
+		Callback = function(v) CONFIG.pickupWait = v end
+	})
+	UI_MAP.pickupWait = t
 
-t = MainTab:Slider({
-	Title = "Pickup Wait (seconds)",
-	Desc = "Delay after TP to ticket",
-	Value = { Min = 0.2, Max = 2.0, Default = 0.7 },
-	Callback = function(v) CONFIG.pickupWait = v end
-})
-UI_MAP.pickupWait = t
+	local AntiSec = MainTab:Section({ Title = "Anti Nextbot", Side = "Left", Collapsed = false })
+	t = AntiSec:Toggle({
+		Title = "Anti Nextbot",
+		Desc = "Escape when nextbot enters radius 30",
+		Value = CONFIG.antiBotEnabled,
+		Callback = function(s) CONFIG.antiBotEnabled = s end
+	})
+	UI_MAP.antiBotEnabled = t
+	t = AntiSec:Slider({
+		Title = "Nextbot Detect Radius",
+		Desc = "1 - 50",
+		Value = { Min = 1, Max = 50, Default = 30 },
+		Callback = function(v) CONFIG.nextbotDetectRadius = v end
+	})
+	UI_MAP.nextbotDetectRadius = t
 
-t = MainTab:Toggle({
-	Title = "Anti Nextbot",
-	Desc = "Escape when nextbot enters radius 30",
-	Value = CONFIG.antiBotEnabled,
-	Callback = function(s) CONFIG.antiBotEnabled = s end
-})
-UI_MAP.antiBotEnabled = t
+	local ReviveSec = MainTab:Section({ Title = "Revive", Side = "Right", Collapsed = false })
+	t = ReviveSec:Toggle({
+		Title = "Self Revive",
+		Desc = "Auto SetPlayerMode when dead",
+		Value = CONFIG.selfReviveEnabled,
+		Callback = function(s) CONFIG.selfReviveEnabled = s end
+	})
+	UI_MAP.selfReviveEnabled = t
+	t = ReviveSec:Toggle({
+		Title = "Auto Revive (HealIcon)",
+		Desc = "Click HealIcon automatically when downed",
+		Value = CONFIG.autoReviveEnabled,
+		Callback = function(s) CONFIG.autoReviveEnabled = s end
+	})
+	UI_MAP.autoReviveEnabled = t
 
-t = MainTab:Slider({
-	Title = "Nextbot Detect Radius",
-	Desc = "1 - 50",
-	Value = { Min = 1, Max = 50, Default = 30 },
-	Callback = function(v) CONFIG.nextbotDetectRadius = v end
-})
-UI_MAP.nextbotDetectRadius = t
+	local SpawnSec = MainTab:Section({ Title = "Spawn Part", Side = "Right", Collapsed = false })
+	t = SpawnSec:Toggle({
+		Title = "Spawn Part / TP Spawn",
+		Desc = "ON = escape nextbot to Spawn | OFF = escape to SafeZones (farthest)",
+		Value = CONFIG.spawnPartEnabled,
+		Callback = function(state)
+			CONFIG.spawnPartEnabled = state
+			if state then
+				pcall(function() createSpawnPart() end)
+				task.wait(0.2)
+				pcall(function() tpToSpawn() end)
+				notify("Spawn Part ON", "Anti Nextbot will escape to Spawn Part.")
+			else
+				notify("Spawn Part OFF", "Anti Nextbot will escape to farthest SafeZone.")
+			end
+		end,
+	})
+	UI_MAP.spawnPartEnabled = t
 
-t = MainTab:Toggle({
-	Title = "Self Revive",
-	Desc = "Auto SetPlayerMode when dead",
-	Value = CONFIG.selfReviveEnabled,
-	Callback = function(s) CONFIG.selfReviveEnabled = s end
-})
-UI_MAP.selfReviveEnabled = t
-
-t = MainTab:Toggle({
-	Title = "Auto Revive (HealIcon)",
-	Desc = "Click HealIcon automatically when downed",
-	Value = CONFIG.autoReviveEnabled,
-	Callback = function(s) CONFIG.autoReviveEnabled = s end
-})
-UI_MAP.autoReviveEnabled = t
-
-t = MainTab:Toggle({
-	Title = "Spawn Part / TP Spawn",
-	Desc = "ON = escape nextbot to Spawn | OFF = escape to SafeZones (farthest)",
-	Value = CONFIG.spawnPartEnabled,
-	Callback = function(state)
-		CONFIG.spawnPartEnabled = state
-		if state then
-			pcall(function() createSpawnPart() end)
-			task.wait(0.2)
-			pcall(function() tpToSpawn() end)
-			notify("Spawn Part ON", "Anti Nextbot will escape to Spawn Part.")
-		else
-			notify("Spawn Part OFF", "Anti Nextbot will escape to farthest SafeZone.")
-		end
-	end,
-})
-UI_MAP.spawnPartEnabled = t
+	local AntiAfkSec = MainTab:Section({ Title = "Anti AFK", Side = "Left", Collapsed = false })
+	t = AntiAfkSec:Toggle({
+		Title = "Anti AFK",
+		Desc = "Ghost tap + jump to prevent AFK kick",
+		Value = CONFIG.antiAfkEnabled,
+		Callback = function(s) CONFIG.antiAfkEnabled = s end
+	})
+	UI_MAP.antiAfkEnabled = t
+end
 
 -- ================= TAB: VISUAL =================
-t = VisualTab:Toggle({ Title = "ESP Player & Downed", Desc = "Name & IS DOWNED status", Value = CONFIG.playerEspEnabled, Callback = function(s) CONFIG.playerEspEnabled = s; pcall(function() updateAllPlayerEsp() end) end })
-UI_MAP.playerEspEnabled = t
-VisualTab:Colorpicker({ Title = "ESP Player Color (Alive)", Value = CONFIG.espAliveColor, Callback = function(c) CONFIG.espAliveColor = c end })
-VisualTab:Colorpicker({ Title = "ESP Downed Color", Value = CONFIG.espDownedColor, Callback = function(c) CONFIG.espDownedColor = c end })
+do
+	local PlayerSec = VisualTab:Section({ Title = "Player ESP", Side = "Left", Collapsed = false })
+	local t = PlayerSec:Toggle({ Title = "ESP Player & Downed", Desc = "Name & IS DOWNED status", Value = CONFIG.playerEspEnabled, Callback = function(s) CONFIG.playerEspEnabled = s; pcall(function() updateAllPlayerEsp() end) end })
+	UI_MAP.playerEspEnabled = t
+	PlayerSec:Colorpicker({ Title = "ESP Player Color (Alive)", Value = CONFIG.espAliveColor, Callback = function(c) CONFIG.espAliveColor = c end })
+	PlayerSec:Colorpicker({ Title = "ESP Downed Color", Value = CONFIG.espDownedColor, Callback = function(c) CONFIG.espDownedColor = c end })
 
-t = VisualTab:Toggle({
-	Title = "Nextbot ESP ⚠️",
-	Desc = "Show Nextbot! ⚠️ + \"Name\" [123m].",
-	Value = CONFIG.nextbotEspEnabled,
-	Callback = function(s) CONFIG.nextbotEspEnabled = s end,
-})
-UI_MAP.nextbotEspEnabled = t
-VisualTab:Colorpicker({
-	Title = "Nextbot ESP Name Color",
-	Value = CONFIG.nextbotEspColor,
-	Callback = function(c) CONFIG.nextbotEspColor = c end,
-})
-VisualTab:Colorpicker({
-	Title = "Nextbot ESP Distance Color",
-	Value = CONFIG.nextbotEspDistColor,
-	Callback = function(c) CONFIG.nextbotEspDistColor = c end,
-})
-t = VisualTab:Toggle({
-	Title = "Nextbot Warning Notify",
-	Desc = "Notify warning when nextbot enters radius 40 & approaching you.",
-	Value = CONFIG.nextbotWarnNotifyEnabled,
-	Callback = function(s) CONFIG.nextbotWarnNotifyEnabled = s end,
-})
-UI_MAP.nextbotWarnNotifyEnabled = t
+	local NextbotSec = VisualTab:Section({ Title = "Nextbot ESP", Side = "Left", Collapsed = false })
+	t = NextbotSec:Toggle({
+		Title = "Nextbot ESP ⚠️",
+		Desc = "Show Nextbot! ⚠️ + \"Name\" [123m].",
+		Value = CONFIG.nextbotEspEnabled,
+		Callback = function(s) CONFIG.nextbotEspEnabled = s end,
+	})
+	UI_MAP.nextbotEspEnabled = t
+	NextbotSec:Colorpicker({
+		Title = "Nextbot ESP Name Color",
+		Value = CONFIG.nextbotEspColor,
+		Callback = function(c) CONFIG.nextbotEspColor = c end,
+	})
+	NextbotSec:Colorpicker({
+		Title = "Nextbot ESP Distance Color",
+		Value = CONFIG.nextbotEspDistColor,
+		Callback = function(c) CONFIG.nextbotEspDistColor = c end,
+	})
+	t = NextbotSec:Toggle({
+		Title = "Nextbot Warning Notify",
+		Desc = "Notify warning when nextbot enters radius 40 & approaching you.",
+		Value = CONFIG.nextbotWarnNotifyEnabled,
+		Callback = function(s) CONFIG.nextbotWarnNotifyEnabled = s end,
+	})
+	UI_MAP.nextbotWarnNotifyEnabled = t
 
-t = VisualTab:Toggle({
-	Title = "SafeZones ESP",
-	Desc = "Show SafeZone marker (label) on every SafeZone.",
-	Value = CONFIG.safeZoneEspEnabled,
-	Callback = function(s) CONFIG.safeZoneEspEnabled = s end,
-})
-UI_MAP.safeZoneEspEnabled = t
-VisualTab:Colorpicker({
-	Title = "SafeZones ESP Color",
-	Value = CONFIG.safeZoneEspColor,
-	Callback = function(c) CONFIG.safeZoneEspColor = c end,
-})
+	local SafeSec = VisualTab:Section({ Title = "SafeZones ESP", Side = "Right", Collapsed = false })
+	t = SafeSec:Toggle({
+		Title = "SafeZones ESP",
+		Desc = "Show SafeZone marker (label) on every SafeZone.",
+		Value = CONFIG.safeZoneEspEnabled,
+		Callback = function(s) CONFIG.safeZoneEspEnabled = s end,
+	})
+	UI_MAP.safeZoneEspEnabled = t
+	SafeSec:Colorpicker({
+		Title = "SafeZones ESP Color",
+		Value = CONFIG.safeZoneEspColor,
+		Callback = function(c) CONFIG.safeZoneEspColor = c end,
+	})
 
-t = VisualTab:Toggle({ Title = "Tracer ESP", Desc = "Line from bottom of screen to player", Value = CONFIG.tracerEspEnabled, Callback = function(s) CONFIG.tracerEspEnabled = s end })
-UI_MAP.tracerEspEnabled = t
-VisualTab:Colorpicker({ Title = "Tracer Color", Value = CONFIG.tracerColor, Callback = function(c) CONFIG.tracerColor = c end })
-VisualTab:Slider({ Title = "Tracer Thickness", Desc = "Line thickness (1-5)", Value = { Min = 1, Max = 5, Default = 1 }, Callback = function(v) CONFIG.tracerThickness = v end })
+	local TracerSec = VisualTab:Section({ Title = "Tracer / Box / Distance", Side = "Right", Collapsed = false })
+	t = TracerSec:Toggle({ Title = "Tracer ESP", Desc = "Line from bottom of screen to player", Value = CONFIG.tracerEspEnabled, Callback = function(s) CONFIG.tracerEspEnabled = s end })
+	UI_MAP.tracerEspEnabled = t
+	TracerSec:Colorpicker({ Title = "Tracer Color", Value = CONFIG.tracerColor, Callback = function(c) CONFIG.tracerColor = c end })
+	TracerSec:Slider({ Title = "Tracer Thickness", Desc = "Line thickness (1-5)", Value = { Min = 1, Max = 5, Default = 1 }, Callback = function(v) CONFIG.tracerThickness = v end })
 
-t = VisualTab:Toggle({ Title = "Box ESP", Desc = "2D box around player", Value = CONFIG.boxEspEnabled, Callback = function(s) CONFIG.boxEspEnabled = s end })
-UI_MAP.boxEspEnabled = t
-VisualTab:Colorpicker({ Title = "Box Color", Value = CONFIG.boxColor, Callback = function(c) CONFIG.boxColor = c end })
-VisualTab:Slider({ Title = "Box Fill Transparency", Desc = "Fill transparency (0-1)", Value = { Min = 0, Max = 1, Default = 0.5 }, Callback = function(v) CONFIG.boxTransparency = v end })
-VisualTab:Slider({ Title = "Box Thickness", Desc = "Line thickness (1-4)", Value = { Min = 1, Max = 4, Default = 1 }, Callback = function(v) CONFIG.boxThickness = v end })
+	t = TracerSec:Toggle({ Title = "Box ESP", Desc = "2D box around player", Value = CONFIG.boxEspEnabled, Callback = function(s) CONFIG.boxEspEnabled = s end })
+	UI_MAP.boxEspEnabled = t
+	TracerSec:Colorpicker({ Title = "Box Color", Value = CONFIG.boxColor, Callback = function(c) CONFIG.boxColor = c end })
+	TracerSec:Slider({ Title = "Box Fill Transparency", Desc = "Fill transparency (0-1)", Value = { Min = 0, Max = 1, Default = 0.5 }, Callback = function(v) CONFIG.boxTransparency = v end })
+	TracerSec:Slider({ Title = "Box Thickness", Desc = "Line thickness (1-4)", Value = { Min = 1, Max = 4, Default = 1 }, Callback = function(v) CONFIG.boxThickness = v end })
 
-t = VisualTab:Toggle({ Title = "Distance ESP (Player)", Desc = "Show [123m] distance in player label", Value = CONFIG.distanceEspEnabled, Callback = function(s) CONFIG.distanceEspEnabled = s end })
-UI_MAP.distanceEspEnabled = t
+	t = TracerSec:Toggle({ Title = "Distance ESP (Player)", Desc = "Show [123m] distance in player label", Value = CONFIG.distanceEspEnabled, Callback = function(s) CONFIG.distanceEspEnabled = s end })
+	UI_MAP.distanceEspEnabled = t
+end
 
 -- ================= TAB: LOW QUALITY =================
-t = LowQualityTab:Toggle({ Title = "Fullbright", Desc = "Lock Lighting to fullbright (Heartbeat).", Value = CONFIG.fullbrightEnabled, Callback = function(s) CONFIG.fullbrightEnabled = s end })
-UI_MAP.fullbrightEnabled = t
-t = LowQualityTab:Toggle({ Title = "Night Sky", Desc = "Lock Lighting to night sky (Heartbeat).", Value = CONFIG.nightSkyEnabled, Callback = function(s) CONFIG.nightSkyEnabled = s end })
-UI_MAP.nightSkyEnabled = t
-t = LowQualityTab:Toggle({ Title = "No Fog", Desc = "Lock Fog to 100000 (Heartbeat).", Value = CONFIG.noFogEnabled, Callback = function(s) CONFIG.noFogEnabled = s end })
-UI_MAP.noFogEnabled = t
-t = LowQualityTab:Toggle({ Title = "No Particles", Value = CONFIG.noParticlesEnabled, Callback = function(s) CONFIG.noParticlesEnabled = s; if s then pcall(function() hideAllParticles() end) else pcall(function() restoreAllParticles() end) end end })
-UI_MAP.noParticlesEnabled = t
-t = LowQualityTab:Toggle({
-	Title = "FPS Booster",
-	Desc = "Lower rendering quality, disable shadows, cap FPS.",
-	Value = CONFIG.fpsBoosterEnabled,
-	Callback = function(s)
-		CONFIG.fpsBoosterEnabled = s
-		if s then pcall(function() applyFpsBooster() end) else pcall(function() restoreFpsBooster() end) end
-	end,
-})
-UI_MAP.fpsBoosterEnabled = t
-t = LowQualityTab:Toggle({
-	Title = "No Texture",
-	Desc = "Replace all Map BasePart material to SmoothPlastic (reversible).",
-	Value = CONFIG.noTextureEnabled,
-	Callback = function(s)
-		CONFIG.noTextureEnabled = s
-		if s then pcall(function() applyNoTexture() end) else pcall(function() restoreTextures() end) end
-	end,
-})
-UI_MAP.noTextureEnabled = t
+do
+	local LightSec = LowQualityTab:Section({ Title = "Lighting", Side = "Left", Collapsed = false })
+	local t = LightSec:Toggle({ Title = "Fullbright", Desc = "Lock Lighting to fullbright (Heartbeat).", Value = CONFIG.fullbrightEnabled, Callback = function(s) CONFIG.fullbrightEnabled = s end })
+	UI_MAP.fullbrightEnabled = t
+	t = LightSec:Toggle({ Title = "Night Sky", Desc = "Lock Lighting to night sky (Heartbeat).", Value = CONFIG.nightSkyEnabled, Callback = function(s) CONFIG.nightSkyEnabled = s end })
+	UI_MAP.nightSkyEnabled = t
+	t = LightSec:Toggle({ Title = "No Fog", Desc = "Lock Fog to 100000 (Heartbeat).", Value = CONFIG.noFogEnabled, Callback = function(s) CONFIG.noFogEnabled = s end })
+	UI_MAP.noFogEnabled = t
+
+	local PerfSec = LowQualityTab:Section({ Title = "Performance", Side = "Right", Collapsed = false })
+	t = PerfSec:Toggle({ Title = "No Particles", Value = CONFIG.noParticlesEnabled, Callback = function(s) CONFIG.noParticlesEnabled = s; if s then pcall(function() hideAllParticles() end) else pcall(function() restoreAllParticles() end) end end })
+	UI_MAP.noParticlesEnabled = t
+	t = PerfSec:Toggle({
+		Title = "FPS Booster",
+		Desc = "Lower rendering quality, disable shadows, cap FPS.",
+		Value = CONFIG.fpsBoosterEnabled,
+		Callback = function(s)
+			CONFIG.fpsBoosterEnabled = s
+			if s then pcall(function() applyFpsBooster() end) else pcall(function() restoreFpsBooster() end) end
+		end,
+	})
+	UI_MAP.fpsBoosterEnabled = t
+	t = PerfSec:Toggle({
+		Title = "No Texture",
+		Desc = "Replace all Map BasePart material to SmoothPlastic (reversible).",
+		Value = CONFIG.noTextureEnabled,
+		Callback = function(s)
+			CONFIG.noTextureEnabled = s
+			if s then pcall(function() applyNoTexture() end) else pcall(function() restoreTextures() end) end
+		end,
+	})
+	UI_MAP.noTextureEnabled = t
+end
 
 -- ================= TAB: MOVEMENT =================
-t = MovementTab:Toggle({ Title = "Infinite Slide", Desc = "Slide boost (negative Friction)", Value = CONFIG.infSlideEnabled, Callback = function(s) CONFIG.infSlideEnabled = s; getgenv().NeoInfSlide = s end })
-UI_MAP.infSlideEnabled = t
-MovementTab:Slider({ Title = "Inf Slide Boost", Desc = "1 - 15", Value = { Min = 1.0, Max = 15.0, Default = 6.5 }, Callback = function(v) CONFIG.infSlideBoost = v; getgenv().NeoInfSlideBoost = v end })
-t = MovementTab:Toggle({ Title = "Hold Jump (Auto Bhop — ReportJumps)", Desc = "Auto jump every landing", Value = CONFIG.holdJumpEnabled, Callback = function(s) CONFIG.holdJumpEnabled = s; if not s then bhopLandedFlag = false end end })
-UI_MAP.holdJumpEnabled = t
+do
+	local SlideSec = MovementTab:Section({ Title = "Infinite Slide", Side = "Left", Collapsed = false })
+	local t = SlideSec:Toggle({ Title = "Infinite Slide", Desc = "Slide boost (negative Friction)", Value = CONFIG.infSlideEnabled, Callback = function(s) CONFIG.infSlideEnabled = s; getgenv().NeoInfSlide = s end })
+	UI_MAP.infSlideEnabled = t
+	SlideSec:Slider({ Title = "Inf Slide Boost", Desc = "1 - 15", Value = { Min = 1.0, Max = 15.0, Default = 6.5 }, Callback = function(v) CONFIG.infSlideBoost = v; getgenv().NeoInfSlideBoost = v end })
 
-t = MovementTab:Toggle({
-	Title = "Hold Jump Button (Hold Jump Area)",
-	Desc = "Hold game Jump button area (landedDelay 0.005s).",
-	Value = CONFIG.holdJumpButtonEnabled,
-	Callback = function(s)
-		CONFIG.holdJumpButtonEnabled = s
-		if not s then
-			isHoldingJumpButton = false
-			State.IsHoldingJump = false
-		end
-	end,
-})
-UI_MAP.holdJumpButtonEnabled = t
-
-t = MovementTab:Slider({
-	Title = "Movement Speed",
-	Desc = "Humanoid.WalkSpeed 1 - 50 (default 16)",
-	Value = { Min = 1, Max = 50, Default = 16 },
-	Callback = function(v)
-		CONFIG.valueSpeed = v
-		State.ValueSpeed = v
-		local char = lp.Character
-		local h = char and char:FindFirstChildOfClass("Humanoid")
-		if h then pcall(function() h.WalkSpeed = v end) end
-	end,
-})
-UI_MAP.valueSpeed = t
-
-t = MovementTab:Toggle({
-	Title = "CFrame Speed Boost",
-	Desc = "Push HRP via CFrame every RenderStepped.",
-	Value = CONFIG.cFrameSpeedBoostEnabled,
-	Callback = function(v)
-		CONFIG.cFrameSpeedBoostEnabled = v
-		State.ActiveCFrameSpeedBoost = v
-		if v then
-			Connections["CFrameSpeed"] = RunService.RenderStepped:Connect(function()
+	local JumpSec = MovementTab:Section({ Title = "Jump", Side = "Left", Collapsed = false })
+	t = JumpSec:Toggle({ Title = "Hold Jump (Auto Bhop — ReportJumps)", Desc = "Auto jump every landing", Value = CONFIG.holdJumpEnabled, Callback = function(s) CONFIG.holdJumpEnabled = s; if not s then bhopLandedFlag = false end end })
+	UI_MAP.holdJumpEnabled = t
+	t = JumpSec:Toggle({
+		Title = "Hold Jump Button (Hold Jump Area)",
+		Desc = "Hold game Jump button area (landedDelay 0.005s).",
+		Value = CONFIG.holdJumpButtonEnabled,
+		Callback = function(s)
+			CONFIG.holdJumpButtonEnabled = s
+			if not s then
+				isHoldingJumpButton = false
+				State.IsHoldingJump = false
+			end
+		end,
+	})
+	UI_MAP.holdJumpButtonEnabled = t
+	t = JumpSec:Toggle({
+		Title = "Jump Power Boost",
+		Desc = "Override Humanoid.JumpPower",
+		Value = CONFIG.jumpPowerEnabled,
+		Callback = function(s)
+			CONFIG.jumpPowerEnabled = s
+			if s then
 				local char = lp.Character
-				local hum2 = char and char:FindFirstChildOfClass("Humanoid")
-				local hrp = char and char:FindFirstChild("HumanoidRootPart")
-				if char and hum2 and hrp and hum2.MoveDirection.Magnitude > 0 then
-					hrp.CFrame = hrp.CFrame + hum2.MoveDirection * math.max(State.ValueSpeed, 1) * 0.08
+				local h = char and char:FindFirstChildOfClass("Humanoid")
+				if h then
+					pcall(function()
+						h.UseJumpPower = true
+						h.JumpPower = CONFIG.jumpPowerValue
+					end)
 				end
-			end)
-		elseif Connections["CFrameSpeed"] then
-			pcall(function() Connections["CFrameSpeed"]:Disconnect() end)
-			Connections["CFrameSpeed"] = nil
-		end
-	end,
-})
-UI_MAP.cFrameSpeedBoostEnabled = t
-
-t = MovementTab:Toggle({
-	Title = "First Person Camera Fix",
-	Desc = "Hide character parts when camera enters first person.",
-	Value = CONFIG.firstPersonCamFixEnabled,
-	Callback = function(v)
-		CONFIG.firstPersonCamFixEnabled = v
-		if v then
-			Connections["FirstPersonCamFix"] = RunService.RenderStepped:Connect(function()
+			else
 				local char = lp.Character
-				local cam = workspace.CurrentCamera
-				if char and cam then
-					local head = char:FindFirstChild("Head")
-					if head then
-						local isFirstPerson = (cam.CFrame.Position - head.Position).Magnitude < 2
-						for _, part in pairs(char:GetChildren()) do
-							if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
-								part.LocalTransparencyModifier = isFirstPerson and 1 or 0
+				local h = char and char:FindFirstChildOfClass("Humanoid")
+				if h then pcall(function() h.JumpPower = 50 end) end
+			end
+		end,
+	})
+	UI_MAP.jumpPowerEnabled = t
+	JumpSec:Slider({
+		Title = "Jump Power Value",
+		Desc = "0 - 500 (default 50)",
+		Value = { Min = 0, Max = 500, Default = 50 },
+		Callback = function(v)
+			CONFIG.jumpPowerValue = v
+			if CONFIG.jumpPowerEnabled then
+				local char = lp.Character
+				local h = char and char:FindFirstChildOfClass("Humanoid")
+				if h then
+					pcall(function()
+						h.UseJumpPower = true
+						h.JumpPower = v
+					end)
+				end
+			end
+		end,
+	})
+
+	local SpeedSec = MovementTab:Section({ Title = "Speed & Camera", Side = "Right", Collapsed = false })
+	t = SpeedSec:Slider({
+		Title = "Movement Speed",
+		Desc = "Humanoid.WalkSpeed 1 - 50 (default 16)",
+		Value = { Min = 1, Max = 50, Default = 16 },
+		Callback = function(v)
+			CONFIG.valueSpeed = v
+			State.ValueSpeed = v
+			local char = lp.Character
+			local h = char and char:FindFirstChildOfClass("Humanoid")
+			if h then pcall(function() h.WalkSpeed = v end) end
+		end,
+	})
+	UI_MAP.valueSpeed = t
+	t = SpeedSec:Toggle({
+		Title = "CFrame Speed Boost",
+		Desc = "Push HRP via CFrame every RenderStepped.",
+		Value = CONFIG.cFrameSpeedBoostEnabled,
+		Callback = function(v)
+			CONFIG.cFrameSpeedBoostEnabled = v
+			State.ActiveCFrameSpeedBoost = v
+			if v then
+				Connections["CFrameSpeed"] = RunService.RenderStepped:Connect(function()
+					local char = lp.Character
+					local hum2 = char and char:FindFirstChildOfClass("Humanoid")
+					local hrp = char and char:FindFirstChild("HumanoidRootPart")
+					if char and hum2 and hrp and hum2.MoveDirection.Magnitude > 0 then
+						hrp.CFrame = hrp.CFrame + hum2.MoveDirection * math.max(State.ValueSpeed, 1) * 0.08
+					end
+				end)
+			elseif Connections["CFrameSpeed"] then
+				pcall(function() Connections["CFrameSpeed"]:Disconnect() end)
+				Connections["CFrameSpeed"] = nil
+			end
+		end,
+	})
+	UI_MAP.cFrameSpeedBoostEnabled = t
+	t = SpeedSec:Toggle({
+		Title = "First Person Camera Fix",
+		Desc = "Hide character parts when camera enters first person.",
+		Value = CONFIG.firstPersonCamFixEnabled,
+		Callback = function(v)
+			CONFIG.firstPersonCamFixEnabled = v
+			if v then
+				Connections["FirstPersonCamFix"] = RunService.RenderStepped:Connect(function()
+					local char = lp.Character
+					local cam = workspace.CurrentCamera
+					if char and cam then
+						local head = char:FindFirstChild("Head")
+						if head then
+							local isFirstPerson = (cam.CFrame.Position - head.Position).Magnitude < 2
+							for _, part in pairs(char:GetChildren()) do
+								if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+									part.LocalTransparencyModifier = isFirstPerson and 1 or 0
+								end
 							end
 						end
 					end
-				end
-			end)
-		elseif Connections["FirstPersonCamFix"] then
-			pcall(function() Connections["FirstPersonCamFix"]:Disconnect() end)
-			Connections["FirstPersonCamFix"] = nil
-		end
-	end,
-})
-UI_MAP.firstPersonCamFixEnabled = t
-
-t = MovementTab:Toggle({
-	Title = "Jump Power Boost",
-	Desc = "Override Humanoid.JumpPower",
-	Value = CONFIG.jumpPowerEnabled,
-	Callback = function(s)
-		CONFIG.jumpPowerEnabled = s
-		if s then
-			local char = lp.Character
-			local h = char and char:FindFirstChildOfClass("Humanoid")
-			if h then
-				pcall(function()
-					h.UseJumpPower = true
-					h.JumpPower = CONFIG.jumpPowerValue
 				end)
+			elseif Connections["FirstPersonCamFix"] then
+				pcall(function() Connections["FirstPersonCamFix"]:Disconnect() end)
+				Connections["FirstPersonCamFix"] = nil
 			end
-		else
-			local char = lp.Character
-			local h = char and char:FindFirstChildOfClass("Humanoid")
-			if h then pcall(function() h.JumpPower = 50 end) end
-		end
-	end,
-})
-UI_MAP.jumpPowerEnabled = t
-MovementTab:Slider({
-	Title = "Jump Power Value",
-	Desc = "0 - 500 (default 50)",
-	Value = { Min = 0, Max = 500, Default = 50 },
-	Callback = function(v)
-		CONFIG.jumpPowerValue = v
-		if CONFIG.jumpPowerEnabled then
-			local char = lp.Character
-			local h = char and char:FindFirstChildOfClass("Humanoid")
-			if h then
-				pcall(function()
-					h.UseJumpPower = true
-					h.JumpPower = v
-				end)
-			end
-		end
-	end,
-})
+		end,
+	})
+	UI_MAP.firstPersonCamFixEnabled = t
+end
 
 -- ================= SELF REVIVE =================
 local setModeRemote = nil
@@ -785,13 +815,11 @@ end, CONFIG.reviveCheckInterval)
 createSpawnPart = function()
 	local existing = WS:FindFirstChild(CONFIG.spawnPartName)
 	if existing and existing:IsA("BasePart") then
-		-- Cek apakah SurfaceGui + ImageLabel sudah valid
 		local topGui = existing:FindFirstChild("AnimeSurface_" .. tostring(Enum.NormalId.Top))
 		local topImg = topGui and topGui:FindFirstChild("AnimeImage")
 		local valid = topImg ~= nil and topImg.Image ~= "" and topImg.Parent ~= nil
 
 		if valid then
-			-- Update property saja
 			pcall(function()
 				existing.Size = CONFIG.spawnPartSize
 				existing.Color = CONFIG.spawnPartColor
@@ -800,7 +828,6 @@ createSpawnPart = function()
 			spawnPart, spawnCFrame, spawnY = existing, existing.CFrame, existing.Position.Y
 			return existing
 		else
-			-- SurfaceGui rusak / belum ada -> recreate total
 			pcall(function() existing:Destroy() end)
 			spawnPart, spawnCFrame, spawnY = nil, nil, nil
 		end
@@ -825,7 +852,6 @@ createSpawnPart = function()
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.Parent = WS
 
-	-- ==== SurfaceGui + ImageLabel (Top & Bottom) ====
 	for _, face in ipairs(CONFIG.animeFaces) do
 		pcall(function()
 			local surfaceGui = Instance.new("SurfaceGui")
@@ -859,7 +885,6 @@ createSpawnPart = function()
 		end)
 	end
 
-	-- ==== Label Spawn ====
 	pcall(function()
 		local billboard = Instance.new("BillboardGui")
 		billboard.Name = "SpawnLabel"
@@ -1332,7 +1357,7 @@ RunService.Heartbeat:Connect(function()
 	end
 end)
 
--- ================= VISUAL: LIGHTING (Heartbeat lock) =================
+-- ================= VISUAL: LIGHTING =================
 applyNightSky = function()
 	if not CONFIG.nightSkyEnabled then return end
 	pcall(function()
@@ -3207,7 +3232,6 @@ end
 do
     local SettingsSection = SettingsTab:Section({ Title = "Interface Settings", Side = "Left", Collapsed = false })
 
-    -- Theme
     local themeNames = {}
     pcall(function()
         for name, _ in pairs(WindUI:GetThemes()) do
@@ -3230,7 +3254,6 @@ do
         end,
     })
 
-    -- Window Transparency
     local transparencySlider = SettingsSection:Slider({
         Title = "Window Transparency",
         Desc = "0 = solid, 1 = transparent.",
@@ -3246,7 +3269,6 @@ do
     })
     UI_MAP.windowTransparency = transparencySlider
 
-    -- UI Scale
     local scaleSlider = SettingsSection:Slider({
         Title = "UI Scale",
         Desc = "Scale the window (0.7 - 1.3).",
@@ -3262,7 +3284,6 @@ do
     })
     UI_MAP.uiScale = scaleSlider
 
-    -- Background Image toggle
     local bgToggle = SettingsSection:Toggle({
         Title = "Background Image",
         Desc = "Show Roblox Asset background image on Window.",
@@ -3283,11 +3304,10 @@ do
     })
     UI_MAP.backgroundImageEnabled = bgToggle
 
-    -- Background Image URL
     SettingsSection:Input({
         Title = "Background Image URL",
         Desc = "Tempel rbxassetid://<ImageID> atau https://...",
-        Placeholder = "rbxassetid://86128320967519",
+        Placeholder = "rbxassetid://138265890269057",
         ClearTextOnFocus = false,
         Callback = function(value)
             local v = tostring(value or ""):match("^%s*(.-)%s*$")
@@ -3320,7 +3340,6 @@ do
         end,
     })
 
-    -- Reset Window Position
     SettingsSection:Button({
         Title = "Reset Window Position",
         Callback = function()
@@ -3333,7 +3352,6 @@ do
         end,
     })
 
-    -- Reload Script
     SettingsSection:Button({
         Title = "Reload Script",
         Callback = function()
@@ -3366,7 +3384,6 @@ do
         end,
     })
 
-    -- Confirm Before Rejoin
     local confirmRejoin = SettingsSection:Toggle({
         Title = "Confirm Before Rejoin",
         Desc = "Ask before Rejoin / Server Hop.",
@@ -3377,7 +3394,6 @@ do
     })
     UI_MAP.confirmRejoin = confirmRejoin
 
-    -- Confirm Before Destroy
     local confirmDestroy = SettingsSection:Toggle({
         Title = "Confirm Before Destroy",
         Desc = "Ask before Reset Config / Stop All.",
@@ -3388,7 +3404,6 @@ do
     })
     UI_MAP.confirmDestroy = confirmDestroy
 
-    -- Auto Rejoin On Kick
     local autoRejoin = SettingsSection:Toggle({
         Title = "Auto Rejoin On Kick",
         Desc = "Auto rejoin if character dies / kicked.",
@@ -3426,4 +3441,4 @@ safeLoop(function()
 	end
 end, 5)
 
-print("[Atomic Hub + Evade v17.8] Loaded! Background rbxassetid://86128320967519, Theme WindUIPurple + Title gradient, Config tab, Settings tab, WindUI Hybrid, Anti Nextbot v2, Nextbot ESP v2, SafeZones ESP, Server Control, TP to Player, Keybind Manager, Low Quality (Heartbeat lock), Timer HUD v11. Spawn Part Decal: rbxassetid://78716225550425 (fallback 100895747289951).")
+print("[Atomic Hub + Evade v18.0] Loaded! Background rbxassetid://138265890269057, Theme WindUIPurple + Title gradient, Config tab, Settings tab, WindUI Hybrid, Anti Nextbot v2, Nextbot ESP v2, SafeZones ESP, Server Control, TP to Player, Keybind Manager, Low Quality (Heartbeat lock), Timer HUD v11. Spawn Part Decal: rbxassetid://78716225550425 (fallback 100895747289951).")
