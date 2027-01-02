@@ -785,14 +785,27 @@ end, CONFIG.reviveCheckInterval)
 createSpawnPart = function()
 	local existing = WS:FindFirstChild(CONFIG.spawnPartName)
 	if existing and existing:IsA("BasePart") then
-		pcall(function()
-			existing.Size = CONFIG.spawnPartSize
-			existing.Color = CONFIG.spawnPartColor
-			existing.Transparency = CONFIG.spawnPartTransparency
-		end)
-		spawnPart, spawnCFrame, spawnY = existing, existing.CFrame, existing.Position.Y
-		return existing
+		-- Cek apakah SurfaceGui + ImageLabel sudah valid
+		local topGui = existing:FindFirstChild("AnimeSurface_" .. tostring(Enum.NormalId.Top))
+		local topImg = topGui and topGui:FindFirstChild("AnimeImage")
+		local valid = topImg ~= nil and topImg.Image ~= "" and topImg.Parent ~= nil
+
+		if valid then
+			-- Update property saja
+			pcall(function()
+				existing.Size = CONFIG.spawnPartSize
+				existing.Color = CONFIG.spawnPartColor
+				existing.Transparency = CONFIG.spawnPartTransparency
+			end)
+			spawnPart, spawnCFrame, spawnY = existing, existing.CFrame, existing.Position.Y
+			return existing
+		else
+			-- SurfaceGui rusak / belum ada -> recreate total
+			pcall(function() existing:Destroy() end)
+			spawnPart, spawnCFrame, spawnY = nil, nil, nil
+		end
 	end
+
 	local char = lp.Character
 	if not char then return nil end
 	local hrp = char:FindFirstChild("HumanoidRootPart")
@@ -808,24 +821,45 @@ createSpawnPart = function()
 	part.Transparency = CONFIG.spawnPartTransparency
 	part.Color = CONFIG.spawnPartColor
 	part.Material = Enum.Material.SmoothPlastic
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.Parent = WS
 
+	-- ==== SurfaceGui + ImageLabel (Top & Bottom) ====
 	for _, face in ipairs(CONFIG.animeFaces) do
 		pcall(function()
 			local surfaceGui = Instance.new("SurfaceGui")
 			surfaceGui.Name = "AnimeSurface_" .. tostring(face)
 			surfaceGui.Face = face
+			surfaceGui.Adornee = part
+			surfaceGui.AlwaysOnTop = false
+			surfaceGui.LightInfluence = 0
+			surfaceGui.PixelsPerStud = 50
+			surfaceGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+			surfaceGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 			surfaceGui.Parent = part
+
 			local image = Instance.new("ImageLabel")
 			image.Name = "AnimeImage"
 			image.Size = UDim2.new(1, 0, 1, 0)
+			image.Position = UDim2.new(0, 0, 0, 0)
 			image.BackgroundTransparency = 1
-			image.Image = CONFIG.animeImageFallback or CONFIG.animeImageId
-			image.ScaleType = Enum.ScaleType.Crop
+			image.BorderSizePixel = 0
+			image.Image = CONFIG.animeImageId
+			image.ImageColor3 = Color3.fromRGB(255, 255, 255)
+			image.ScaleType = Enum.ScaleType.Stretch
+			image.ZIndex = 1
 			image.Parent = surfaceGui
+
+			image.ImageFailed:Connect(function()
+				if image.Image ~= CONFIG.animeImageFallback then
+					image.Image = CONFIG.animeImageFallback
+				end
+			end)
 		end)
 	end
 
+	-- ==== Label Spawn ====
 	pcall(function()
 		local billboard = Instance.new("BillboardGui")
 		billboard.Name = "SpawnLabel"
@@ -834,6 +868,7 @@ createSpawnPart = function()
 		billboard.StudsOffset = Vector3.new(0, 5, 0)
 		billboard.Adornee = part
 		billboard.Parent = part
+
 		local label = Instance.new("TextLabel")
 		label.Size = UDim2.new(1, 0, 0, 30)
 		label.BackgroundTransparency = 1
