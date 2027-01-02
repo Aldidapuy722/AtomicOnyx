@@ -17,10 +17,10 @@ local UserInputService = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local TeleportService = game:GetService("TeleportService")
 
--- ================= WINDUI V2 LOADER (Fix v1.6.66) =================
+-- ================= WINDUI V2 LOADER (Ultimate Anti-Error) =================
 local WindUI = nil
 do
-	print("[Atomic Hub] Start loading WindUI...")
+	print("[Atomic Hub] Loading WindUI...")
 
 	local urls = {
 		"https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
@@ -28,58 +28,64 @@ do
 		"https://raw.githubusercontent.com/edwin3166/wind-ui-mod/main/WindUI-Hybrid.lua",
 	}
 
+	local function safeGetEnv()
+		local ok, g = pcall(function() return getgenv() end)
+		if ok and type(g) == "table" then return g end
+		return nil
+	end
+
 	local function tryLoad(url)
 		local ok, src = pcall(function() return game:HttpGet(url) end)
 		if not ok or type(src) ~= "string" or #src < 1000 then
-			warn("[WindUI] Fetch fail:", url)
-			return nil
+			warn("[WindUI] fetch fail:", url); return nil
 		end
-		if type(loadstring) ~= "function" then
-			warn("[WindUI] loadstring nil")
-			return nil
-		end
-		local fn, err = loadstring(src)
-		if not fn then
-			warn("[WindUI] compile err:", err)
-			return nil
-		end
+		if type(loadstring) ~= "function" then warn("[WindUI] loadstring nil"); return nil end
+		local fn, cerr = loadstring(src)
+		if not fn then warn("[WindUI] compile err:", cerr); return nil end
 
-		-- Reset global supaya bersih
-		pcall(function() getgenv().WindUI = nil; _G.WindUI = nil end)
+		local env = safeGetEnv()
+		if env then
+			pcall(function() env.WindUI = nil; env.WindUILib = nil end)
+		end
+		pcall(function() _G.WindUI = nil end)
 
 		local okRun, ret = pcall(fn)
-		if not okRun then
-			warn("[WindUI] runtime err:", ret)
-			return nil
-		end
+		if not okRun then warn("[WindUI] runtime err:", ret); return nil end
 
-		-- Ambil dari semua kemungkinan
-		local lib = nil
+		-- 1) Return value
 		if type(ret) == "table" and (ret.CreateWindow or ret.Window) then
-			lib = ret
-		elseif type(getgenv().WindUI) == "table" and (getgenv().WindUI.CreateWindow or getgenv().WindUI.Window) then
-			lib = getgenv().WindUI
-		elseif type(_G.WindUI) == "table" and (_G.WindUI.CreateWindow or _G.WindUI.Window) then
-			lib = _G.WindUI
-		elseif type(getgenv().WindUILib) == "table" then
-			lib = getgenv().WindUILib
+			return ret
 		end
-
-		if lib then
-			print("[Atomic Hub] WindUI OK from:", url)
-			return lib
+		-- 2) getgenv().WindUI
+		if env and type(env.WindUI) == "table" and (env.WindUI.CreateWindow or env.WindUI.Window) then
+			return env.WindUI
 		end
-		warn("[WindUI] lib table not found. ret type:", type(ret))
+		if env and type(env.WindUILib) == "table" then return env.WindUILib end
+		-- 3) _G.WindUI
+		if type(_G.WindUI) == "table" and (_G.WindUI.CreateWindow or _G.WindUI.Window) then
+			return _G.WindUI
+		end
+		-- 4) Global `WindUI` langsung di environment function
+		local okEnv, fenv = pcall(function() return getfenv(fn) end)
+		if okEnv and type(fenv) == "table" then
+			local cand = fenv.WindUI
+			if type(cand) == "table" and (cand.CreateWindow or cand.Window) then return cand end
+		end
+		-- 5) shared
+		if shared and type(shared.WindUI) == "table" and (shared.WindUI.CreateWindow or shared.WindUI.Window) then
+			return shared.WindUI
+		end
+		warn("[WindUI] lib not found. ret:", type(ret))
 		return nil
 	end
 
 	for _, url in ipairs(urls) do
 		WindUI = tryLoad(url)
-		if WindUI then break end
+		if WindUI then print("[Atomic Hub] WindUI OK:", url); break end
 	end
 
 	if not WindUI then
-		warn("[Atomic Hub + Evade] Failed to load WindUI. Aborting.")
+		warn("[Atomic Hub] Failed to load WindUI.")
 		return
 	end
 end
